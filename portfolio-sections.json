@@ -1,0 +1,133 @@
+{
+  "sections": [
+    {
+      "title": "Featured projects",
+      "kind": "projects",
+      "layout": "gallery",
+      "entries": [],
+      "filter": true,
+      "omitFromCV": false,
+      "jump": "View projects",
+      "navTitle": "Projects"
+    },
+    {
+      "title": "Experience",
+      "kind": "experience",
+      "layout": "timeline",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Technical skills",
+      "kind": "skills",
+      "layout": "cards",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": "",
+      "navTitle": "Skills"
+    },
+    {
+      "title": "Interests",
+      "kind": "focus",
+      "layout": "cards",
+      "entries": [
+        {
+          "title": "Artificial Intelligence",
+          "description": "How software weighs different choices when it has only part of the picture."
+        },
+        {
+          "title": "Machine Learning",
+          "description": "Testing whether a model can make reliable predictions on new data."
+        },
+        {
+          "title": "Computer Science",
+          "description": "How data structures and algorithms affect search speed and memory use."
+        }
+      ],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Education",
+      "kind": "education",
+      "layout": "timeline",
+      "entries": [
+        {
+          "title": "Computer Science",
+          "sub": "Undergraduate studies",
+          "period": "Second year"
+        }
+      ],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Certifications",
+      "kind": "certificates",
+      "layout": "gallery",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Achievements",
+      "kind": "awards",
+      "layout": "list",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Coding profiles",
+      "kind": "coding",
+      "layout": "cards",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "GitHub activity",
+      "kind": "activity",
+      "layout": "list",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": true,
+      "jump": ""
+    },
+    {
+      "title": "About me",
+      "kind": "about",
+      "layout": "text",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Contact",
+      "kind": "contact",
+      "layout": "list",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    },
+    {
+      "title": "Academic highlights",
+      "kind": "results",
+      "layout": "list",
+      "entries": [],
+      "filter": false,
+      "omitFromCV": false,
+      "jump": ""
+    }
+  ]
+}
