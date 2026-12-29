@@ -1,0 +1,60 @@
+name: Publish portfolio
+on:
+  push:
+    paths:
+      - 'portfolio-profile.json'
+      - 'portfolio-design.json'
+      - 'portfolio-sections.json'
+      - 'portfolio-images/**'
+      - 'portfolio-theme.css'
+      - 'portfolio-build.mjs'
+      - '.pages.yml'
+      - '.github/workflows/portfolio-pages.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    concurrency:
+      group: portfolio-build
+      cancel-in-progress: true
+    steps:
+      - name: Read the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate content and render website
+        run: node portfolio-build.mjs
+      - name: Upload only the finished public page
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: portfolio-output
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: portfolio-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Publish on GitHub Pages
+        id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
