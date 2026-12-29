@@ -7,6 +7,8 @@
   "available": false,
   "badge": "Open to internships",
   "art": "auto",
+  "art": "auto",
+  "photo": "/portfolio-images/profile.jpg",
   "links": [],
   "footer": "",
   "showCV": true,
