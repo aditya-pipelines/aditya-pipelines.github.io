@@ -1,0 +1,512 @@
+# Public portfolio content only. Never upload a private backup or personal documents.
+media:
+  input: portfolio-images
+  output: /portfolio-images
+  extensions:
+    - jpg
+    - jpeg
+    - png
+    - webp
+content:
+  - name: profile
+    label: Profile and résumé
+    type: file
+    path: portfolio-profile.json
+    fields:
+      - name: name
+        label: Full name
+        type: string
+        required: true
+        description: All information saved here is for publication. Max 70 characters.
+      - name: mark
+        label: Logo text
+        type: string
+        description: Up to 5 characters. Leave blank for initials.
+      - name: label
+        label: Intro label
+        type: string
+      - name: role
+        label: Headline
+        type: string
+      - name: bio
+        label: About me
+        type: text
+        description: Write a short introduction in up to 1,500 characters.
+      - name: available
+        label: Show availability badge
+        type: boolean
+        default: false
+      - name: badge
+        label: Badge text
+        type: string
+      - name: art
+        label: Profile artwork
+        type: select
+        options:
+          values:
+            - value: auto
+              label: Use uploaded photo or default artwork
+            - value: photo
+              label: Photo required
+            - value: sculpture
+              label: 3D knot
+            - value: bloom
+              label: 3D rosette
+            - value: orbit
+              label: 3D orbit
+            - value: none
+              label: Text only
+        default: auto
+      - name: photo
+        label: Public profile photo
+        type: image
+        description: Public images only. JPG, PNG or WebP up to 3 MiB. Strip location information first. No IDs, marksheets or private scans.
+      - name: links
+        label: Contact and social links
+        type: object
+        list:
+          max: 16
+          collapsible:
+            collapsed: true
+            summary: '{title}'
+        fields:
+          - name: title
+            label: Label
+            type: string
+            required: true
+          - name: url
+            label: Address
+            type: string
+            required: true
+            description: Use a full https:// address or a plain email.
+          - name: button
+            label: Show as a button
+            type: boolean
+            default: false
+          - name: omitFromCV
+            label: Leave out of the résumé and PDF
+            type: boolean
+            default: false
+          - name: hideFromSite
+            label: Hide on website
+            type: boolean
+            default: false
+            description: Still visible in the repository and Git history. Never enter confidential data.
+      - name: footer
+        label: Footer text
+        type: string
+      - name: showCV
+        label: Show résumé view
+        type: boolean
+        default: true
+      - name: showPDF
+        label: Offer downloadable PDF
+        type: boolean
+        default: true
+        description: If the text needs fonts such as Devanagari, visitors can use Print / Save PDF instead.
+      - name: cvTitle
+        label: Résumé headline override
+        type: string
+      - name: resumeBio
+        label: Include a résumé summary
+        type: boolean
+        default: true
+      - name: cvBio
+        label: Résumé summary override
+        type: text
+  - name: sections
+    label: Sections and projects
+    type: file
+    path: portfolio-sections.json
+    fields:
+      - name: sections
+        label: Sections
+        type: object
+        list:
+          max: 30
+          collapsible:
+            collapsed: true
+            summary: '{title}'
+        fields:
+          - name: title
+            label: Section heading
+            type: string
+            required: true
+          - name: kind
+            label: Section type
+            type: select
+            options:
+              values:
+                - value: focus
+                  label: Interests
+                - value: skills
+                  label: Technical skills
+                - value: projects
+                  label: Featured projects
+                - value: experience
+                  label: Experience
+                - value: education
+                  label: Education
+                - value: certificates
+                  label: Certifications
+                - value: awards
+                  label: Achievements
+                - value: coding
+                  label: Coding profiles
+                - value: activity
+                  label: GitHub activity
+                - value: about
+                  label: About me
+                - value: contact
+                  label: Contact
+                - value: results
+                  label: Academic highlights
+                - value: custom
+                  label: Custom section
+            default: custom
+          - name: layout
+            label: Display
+            type: select
+            options:
+              values:
+                - value: list
+                  label: List
+                - value: cards
+                  label: Cards
+                - value: timeline
+                  label: Timeline
+                - value: gallery
+                  label: Image gallery
+                - value: text
+                  label: Text
+            default: list
+          - name: entries
+            label: Entries
+            type: object
+            list:
+              max: 60
+              collapsible:
+                collapsed: true
+                summary: '{title}'
+            fields:
+              - name: title
+                label: Title
+                type: string
+                required: true
+              - name: sub
+                label: Subtitle, school or organization
+                type: string
+              - name: period
+                label: Date or period
+                type: string
+              - name: description
+                label: Description or outcome
+                type: text
+                description: Up to 2,400 characters. Never add confidential information.
+              - name: tags
+                label: Tags
+                type: string
+                description: Separate with commas. The first 12 distinct tags become filters when enabled.
+              - name: url
+                label: Primary link, source or verification
+                type: string
+                required: false
+                description: Use a full https:// address or a plain email.
+              - name: caption
+                label: Primary link label
+                type: string
+              - name: demo
+                label: Demo or second link
+                type: string
+                required: false
+                description: Use a full https:// address or a plain email.
+              - name: demoText
+                label: Second link label
+                type: string
+              - name: icon
+                label: Icon
+                type: select
+                options:
+                  values:
+                    - value: auto
+                      label: Automatic
+                    - value: none
+                      label: No icon
+                    - value: code
+                      label: Code
+                    - value: school
+                      label: Education
+                    - value: medal
+                      label: Award
+                    - value: case
+                      label: Work
+                    - value: chain
+                      label: Link
+                    - value: mail
+                      label: Mail
+                    - value: folder
+                      label: Folder
+                    - value: person
+                      label: Profile
+                    - value: database
+                      label: Database
+                    - value: terminal
+                      label: Terminal
+                    - value: nodes
+                      label: AI network
+                    - value: layers
+                      label: Layers
+                    - value: chart
+                      label: Chart
+                    - value: paper
+                      label: Document
+                    - value: custom
+                      label: Custom letters
+                default: auto
+              - name: symbol
+                label: Custom icon letters
+                type: string
+                description: Up to 5 characters. Choose Custom letters for the icon.
+              - name: cover
+                label: Public thumbnail
+                type: image
+                description: Public images only. JPG, PNG or WebP up to 3 MiB. Strip location information first. No IDs, marksheets or private scans.
+              - name: alt
+                label: Image description
+                type: string
+              - name: counts
+                label: Weekly counts for GitHub activity
+                type: string
+                description: Manual snapshot. Enter 1 to 52 whole numbers separated by commas, oldest first. No tokens.
+              - name: extra
+                label: Additional public details
+                type: object
+                list:
+                  max: 15
+                  collapsible:
+                    collapsed: true
+                    summary: '{label}'
+                fields:
+                  - name: label
+                    label: Field name
+                    type: string
+                    required: true
+                  - name: value
+                    label: Value
+                    type: string
+                    required: true
+              - name: omitFromCV
+                label: Leave out of the résumé and PDF
+                type: boolean
+                default: false
+              - name: hideFromSite
+                label: Hide on website
+                type: boolean
+                default: false
+                description: Still visible in the repository and Git history. Never enter confidential data.
+            description: Add a project, skill or other entry here. Empty sections stay off the website.
+          - name: summary
+            label: Introduction
+            type: text
+          - name: navTitle
+            label: Short menu label
+            type: string
+          - name: jump
+            label: Shortcut button under the profile
+            type: string
+            description: Leave blank to remove this button.
+          - name: filter
+            label: Show tag filters
+            type: boolean
+            default: false
+          - name: omitFromMenu
+            label: Leave out of navigation
+            type: boolean
+            default: false
+          - name: omitFromCV
+            label: Leave out of the résumé and PDF
+            type: boolean
+            default: false
+          - name: hideFromSite
+            label: Hide on website
+            type: boolean
+            default: false
+            description: Still visible in the repository and Git history. Never enter confidential data.
+        description: Reorder sections and entries here. Everything in this repository is public, even hidden content.
+  - name: design
+    label: Design and buttons
+    type: file
+    path: portfolio-design.json
+    fields:
+      - name: tabTitle
+        label: Browser tab title
+        type: string
+      - name: dark
+        label: Dark mode
+        type: boolean
+        default: false
+      - name: allowTheme
+        label: Allow visitor light and dark mode switching
+        type: boolean
+        default: true
+      - name: contactBar
+        label: Repeat contact links at the bottom
+        type: boolean
+        default: true
+      - name: theme
+        label: Accent preset
+        type: select
+        options:
+          values:
+            - value: orange
+              label: Orange
+            - value: blue
+              label: Blue
+            - value: green
+              label: Green
+            - value: purple
+              label: Purple
+            - value: pink
+              label: Pink
+        default: orange
+      - name: accent
+        label: Custom accent override
+        type: color
+        options:
+          format: hex
+        description: Clear to use the preset. Select a six-digit hex color.
+      - name: face
+        label: Heading font
+        type: select
+        options:
+          values:
+            - value: sans
+              label: Modern sans
+            - value: serif
+              label: Serif
+            - value: mono
+              label: Monospace
+        default: sans
+      - name: align
+        label: Artwork position
+        type: select
+        options:
+          values:
+            - value: right
+              label: Right
+            - value: left
+              label: Left
+        default: right
+      - name: size
+        label: Name size
+        type: select
+        options:
+          values:
+            - value: small
+              label: Small
+            - value: normal
+              label: Normal
+            - value: large
+              label: Large
+        default: normal
+      - name: density
+        label: Spacing
+        type: select
+        options:
+          values:
+            - value: regular
+              label: Regular
+            - value: compact
+              label: Compact
+        default: regular
+      - name: shape
+        label: Button shape
+        type: select
+        options:
+          values:
+            - value: round
+              label: Pill
+            - value: soft
+              label: Soft corners
+            - value: square
+              label: Square
+        default: round
+      - name: photoShape
+        label: Photo shape
+        type: select
+        options:
+          values:
+            - value: soft
+              label: Soft corners
+            - value: circle
+              label: Circle
+            - value: square
+              label: Square
+        default: soft
+      - name: nav
+        label: Navigation
+        type: boolean
+        default: true
+      - name: logo
+        label: Logo
+        type: boolean
+        default: true
+      - name: dot
+        label: Accent dots
+        type: boolean
+        default: true
+      - name: sectionIcon
+        label: Section symbols
+        type: boolean
+        default: true
+      - name: showGrid
+        label: Grid behind artwork
+        type: boolean
+        default: true
+      - name: footerOn
+        label: Footer
+        type: boolean
+        default: true
+      - name: labels
+        label: Button and menu text
+        type: object
+        fields:
+          - name: home
+            label: Home link
+            type: string
+          - name: cv
+            label: Résumé button
+            type: string
+          - name: pdf
+            label: PDF download button
+            type: string
+          - name: back
+            label: Footer link
+            type: string
+          - name: close
+            label: Close button
+            type: string
+          - name: print
+            label: Print hint
+            type: string
+          - name: link
+            label: Default link
+            type: string
+          - name: demo
+            label: Default second link
+            type: string
+          - name: all
+            label: All tags
+            type: string
+          - name: week
+            label: Chart label
+            type: string
+          - name: menu
+            label: Navigation menu
+            type: string
+          - name: contactTitle
+            label: Contact heading
+            type: string
+          - name: mode
+            label: Accessibility label for theme switch
+            type: string
