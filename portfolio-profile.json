@@ -4,15 +4,207 @@
   "label": "Second year",
   "role": "Computer Science Student",
   "bio": "I study how machines learn from examples and how the algorithms behind them make decisions.",
-  "available": false,
+  "available": true,
   "badge": "Open to internships",
   "art": "auto",
   "photo": "/portfolio-images/profile.jpeg",
-  "links": [],
+  "links": [
+    {
+      "title": "Github",
+      "url": "https://github.com/dashboard",
+      "button": true,
+      "omitFromCV": false
+    },
+    {
+      "title": "Instgram",
+      "url": "https://www.instagram.com/whyy___aadiiii",
+      "button": true
+    }
+  ],
   "footer": "",
   "showCV": true,
   "showPDF": true,
   "cvTitle": "",
   "resumeBio": true,
-  "cvBio": ""
+  "cvBio": "",
+  "studio": {
+    "version": 4,
+    "sections": [
+      {
+        "title": "Featured projects",
+        "kind": "projects",
+        "layout": "gallery",
+        "entries": [],
+        "navTitle": "Projects",
+        "jump": "View projects",
+        "filter": true,
+        "omitFromCV": false
+      },
+      {
+        "title": "Experience",
+        "kind": "experience",
+        "layout": "timeline",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Technical skills",
+        "kind": "skills",
+        "layout": "cards",
+        "entries": [],
+        "navTitle": "Skills",
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Interests",
+        "kind": "focus",
+        "layout": "cards",
+        "entries": [
+          {
+            "title": "Artificial Intelligence",
+            "description": "How software weighs different choices when it has only part of the picture.",
+            "extra": []
+          },
+          {
+            "title": "Machine Learning",
+            "description": "Testing whether a model can make reliable predictions on new data."
+          },
+          {
+            "title": "Computer Science",
+            "description": "How data structures and algorithms affect search speed and memory use."
+          }
+        ],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Education",
+        "kind": "education",
+        "layout": "timeline",
+        "entries": [
+          {
+            "title": "Computer Science",
+            "sub": "Undergraduate studies",
+            "period": "Second year"
+          }
+        ],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Certifications",
+        "kind": "certificates",
+        "layout": "cards",
+        "entries": [
+          {
+            "title": "NPTEL Certificate",
+            "extra": [],
+            "period": "2026",
+            "sub": "Govt. of India",
+            "description": "I Have achieve 75% in Python for Data Science",
+            "tags": "",
+            "icon": "paper"
+          }
+        ],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Achievements",
+        "kind": "awards",
+        "layout": "list",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Coding profiles",
+        "kind": "coding",
+        "layout": "cards",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "GitHub activity",
+        "kind": "activity",
+        "layout": "list",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": true
+      },
+      {
+        "title": "About me",
+        "kind": "about",
+        "layout": "text",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Contact",
+        "kind": "contact",
+        "layout": "list",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      },
+      {
+        "title": "Academic highlights",
+        "kind": "results",
+        "layout": "list",
+        "entries": [],
+        "jump": "",
+        "filter": false,
+        "omitFromCV": false
+      }
+    ],
+    "design": {
+      "tabTitle": "",
+      "dark": false,
+      "allowTheme": true,
+      "contactBar": true,
+      "theme": "orange",
+      "face": "sans",
+      "align": "right",
+      "size": "normal",
+      "density": "regular",
+      "shape": "round",
+      "photoShape": "soft",
+      "nav": true,
+      "logo": true,
+      "dot": true,
+      "sectionIcon": true,
+      "showGrid": true,
+      "footerOn": true,
+      "labels": {
+        "home": "Overview",
+        "cv": "View résumé",
+        "pdf": "Download PDF",
+        "back": "Back to top",
+        "close": "Close",
+        "print": "Print this page to save a PDF",
+        "link": "View link",
+        "demo": "Live demo",
+        "all": "All",
+        "week": "Weekly contributions",
+        "menu": "Sections",
+        "contactTitle": "Get in touch",
+        "mode": "Switch light or dark theme"
+      }
+    },
+    "images": {}
+  }
 }
