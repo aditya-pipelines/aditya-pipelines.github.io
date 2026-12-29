@@ -1,4 +1,4 @@
-// Portfolio v3. Only GitHub Actions runs this file. No dependencies or network requests.
+// Portfolio 4. GitHub Actions build and browser editor. No npm packages or write credentials.
 // This folder is for public data. Never place a private V2 backup here.
 import {readFileSync, writeFileSync, mkdirSync, lstatSync, statSync, existsSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -15,11 +15,50 @@ function read(file,max){
  return readFileSync(path,'utf8');
 }
 function load(kind){
- const raw=read('portfolio-'+kind+'.json',2*limit);
+ const raw=read('portfolio-'+kind+'.json',kind==='profile'?12*limit:2*limit);
  const data=JSON.parse(raw);
  assert(data&&typeof data==='object'&&!Array.isArray(data),'Expected a JSON object in '+kind);
  return data;
 }
+let imageBytes=0;
+function legacyPicture(raw){
+ assert(typeof raw==='string'&&raw.length<=500,'Invalid filename.'); const path=raw.trim();
+ if(!path)return '';
+ let clean=path.replace(/^\/+/,'');
+
+ // Older uploads sometimes ended up at the top level under profile.jpeg.
+ // Only a configured profile image may fall back to these exact names.
+ const personal=/^(?:portfolio-images\/)?profile\.jpe?g$/i.test(clean);
+ if(personal){
+   const options=[clean,'portfolio-images/profile.jpeg','portfolio-images/profile.jpg','profile.jpeg','profile.jpg'];
+   if(!clean.includes('/'))options.splice(1,0,'portfolio-images/'+clean);
+   clean=options.find(n=>existsSync(join(root,n)))||clean;
+ }
+ assert((clean.startsWith('portfolio-images/')||personal)&&!/[\\?#\x00-\x1f]/.test(clean),'Choose a file in portfolio-images.');
+ let cursor=root;
+ const parts=clean.split('/');
+ for(const [i,name] of parts.entries()){
+  assert(name&&name!=='.'&&name!=='..'&&!name.startsWith('.'),'Invalid image path.');
+  cursor=join(cursor,name);
+  const item=lstatSync(cursor);
+  assert(i===parts.length-1?item.isFile():item.isDirectory(),'Images must be regular files.');
+ }
+ const size=statSync(cursor).size;
+ assert(size>12&&size<=3*limit,'Public photos and cover images must be 3 MiB or smaller.');
+ imageBytes+=size;
+ assert(imageBytes<=10*limit,'Keep displayed images under 10 MiB in total.');
+ const buf=readFileSync(cursor),header=buf.toString('hex',0,12);
+ const kind=header.startsWith('ffd8ff')&&/\.jpe?g$/i.test(clean)?'jpeg':
+   header.startsWith('89504e470d0a1a0a')&&/\.png$/i.test(clean)?'png':
+   header.startsWith('52494646')&&header.endsWith('57454250')&&/\.webp$/i.test(clean)?'webp':'';
+ assert(kind,'Use a JPG, PNG or WebP with the correct file extension.');
+ return 'data:image/'+kind+';base64,'+buf.toString('base64');
+}
+
+// Shared validation, résumé generation and view rendering used by both environments.
+function portfolioTools(commonCSS,asset,assert){
+ const picture=asset;
+ const limit=1024*1024;
 function validatePublic(data){
  if(typeof data==='string'){
   if(/^\s*data:/i.test(data))throw Error('Inline uploads are not supported. Use public image fields.');
@@ -60,31 +99,6 @@ function url(v){
  const s=text(v,500,'URL');
  assert(!s||safeLink(s),'Use a complete HTTPS address or a plain email address.');
  return s;
-}
-let imageBytes=0;
-function picture(raw){
- const path=text(raw,500,'Image');
- if(!path)return '';
- const clean=path.replace(/^\/+/,'');
- assert(clean.startsWith('portfolio-images/')&&!/[\\?#\x00-\x1f]/.test(clean),'Choose a file in portfolio-images.');
- let cursor=root;
- const parts=clean.split('/');
- for(const [i,name] of parts.entries()){
-  assert(name&&name!=='.'&&name!=='..'&&!name.startsWith('.'),'Invalid image path.');
-  cursor=join(cursor,name);
-  const item=lstatSync(cursor);
-  assert(i===parts.length-1?item.isFile():item.isDirectory(),'Images must be regular files.');
- }
- const size=statSync(cursor).size;
- assert(size>12&&size<=3*limit,'Public photos and cover images must be 3 MiB or smaller.');
- imageBytes+=size;
- assert(imageBytes<=10*limit,'Keep displayed images under 10 MiB in total.');
- const buf=readFileSync(cursor),header=buf.toString('hex',0,12);
- const kind=header.startsWith('ffd8ff')&&/\.jpe?g$/i.test(clean)?'jpeg':
-   header.startsWith('89504e470d0a1a0a')&&/\.png$/i.test(clean)?'png':
-   header.startsWith('52494646')&&header.endsWith('57454250')&&/\.webp$/i.test(clean)?'webp':'';
- assert(kind,'Use a JPG, PNG or WebP with the correct file extension.');
- return 'data:image/'+kind+';base64,'+buf.toString('base64');
 }
 function normalize(profile,content,d){
  validatePublic([profile,content,d]);
@@ -425,6 +439,74 @@ ${render(p)}
 }
 
 
+
+// A single versioned profile file carries the sections, design and new photographs.
+function unpack(profileFile,sectionsFile,designFile){
+ const {studio,...profile}=profileFile;
+ if(studio)assert(studio.version===4,'Use a V4 editor export.');
+ const sections=studio?studio.sections:sectionsFile?.sections;
+ const design=studio?studio.design:designFile;
+ const images=studio?.images||{};
+ assert(Array.isArray(sections)&&design&&typeof design==='object','Incomplete portfolio data.');
+ assert(typeof images==='object'&&!Array.isArray(images),'Invalid picture collection.');
+ validatePublic([profile,sections,design]);
+ for(const [key,src] of Object.entries(images)){
+  assert(/^photo_[A-Za-z0-9_]{1,48}$/.test(key),'Unsupported media name.');
+  checkImage(src);
+ }
+ if(!Array.isArray(profile.links))profile.links=[];
+ if(!design.labels)design.labels={};
+ for(const s of sections)if(!Array.isArray(s.entries))s.entries=[];
+ return {profile,sections,design,images};
+}
+function checkImage(url){
+ const prefix='data:image/jpeg;base64,';
+ assert(typeof url==='string'&&url.startsWith(prefix+'/9j/')&&url.length<=1250000,'Choose a smaller JPG, PNG or WebP.');
+ const payload=url.slice(prefix.length);
+ assert(payload.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(payload),'Invalid image encoding.');
+ const binary=atob(payload);
+ assert(binary.length>30&&binary.endsWith('\xff\xd9'),'Image is incomplete. Choose it again.');
+}
+function findMedia(state){
+ return [...new Set([state.profile.photo,...state.sections.flatMap(s=>(s.entries||[]).map(i=>i.cover))].filter(Boolean))];
+}
+function pack(state){
+ const media={};
+ for(const key of findMedia(state))if(Object.hasOwn(state.images,key))media[key]=state.images[key];
+ const result=JSON.stringify({...state.profile,studio:{version:4,sections:state.sections,design:state.design,images:media}},null,2)+'\n';
+ assert(new TextEncoder().encode(result).length<=11*limit,'Keep the update under 11 MB. Remove some large cover images.');
+ return result;
+}
+function checkState(state){
+ const p=normalize(state.profile,{sections:state.sections},state.design);
+ let total=0;
+ if(p.photo)total+=p.photo.length;
+ for(const s of p.sections)for(const item of s.items)total+=item.cover.length;
+ assert(total<=14*limit,'Too many images. Use fewer or smaller covers.');
+ return p;
+}
+
+
+ return {normalize,makePDF,publicHTML,safeLink,E,icon,iconList,types,layouts,themes,labelDefaults,activityNumbers,unpack,pack,checkImage,checkState,findMedia};
+}
+
+const {normalize,makePDF,publicHTML,safeLink,unpack,checkImage,checkState,findMedia}=portfolioTools(commonCSS,resolvePicture,assert);
+
+const legacy=Object.create(null);
+let activeImages={};
+const originalPhotos=new Map();
+function resolvePicture(key){
+ if(!key)return '';
+ if(/^photo_[A-Za-z0-9_]{1,48}$/.test(key)){
+   const url=activeImages[key];
+   checkImage(url);
+   return url;
+ }
+ if(originalPhotos.has(key))return originalPhotos.get(key);
+ const src=legacyPicture(key);
+ originalPhotos.set(key,src);
+ return src;
+}
 // Test the same renderer, including visibility, blank sections and link validation.
 function testBuild(){
  const example={name:'Test Student',bio:'Text & <examples>',showPDF:true};
@@ -441,7 +523,7 @@ function testBuild(){
  assert(html.includes('Website only')&&!html.includes('Omitted')&&!html.includes('Empty sample'));
  assert(html.includes('filters-0')&&html.includes('match2'));
  assert(!html.includes('<script')&&!html.includes('data-act='));
- assert.equal(cvData(p).sections[0].items.length,1);
+ assert(!html.split('id="resume"').pop().includes('Website only'));
  assert(makePDF(p).startsWith('%PDF-'));
  assert.equal(makePDF({...p,name:'हिन्दी'}),'');
  assert.equal(safeLink('javascript:void(0)'),'');
@@ -451,7 +533,433 @@ function testBuild(){
  console.log('Portfolio self-checks passed.');
 }
 testBuild();
-const profile=normalize(load('profile'),load('sections'),load('design'));
+
+// The editor is emitted as separate static assets. No password, no API key.
+const sourceKeys={"profile": {"name": true, "mark": true, "label": true, "role": true, "bio": true, "available": true, "badge": true, "art": true, "photo": true, "links": {"title": true, "url": true, "button": true, "omitFromCV": true, "hideFromSite": true}, "footer": true, "showCV": true, "showPDF": true, "cvTitle": true, "resumeBio": true, "cvBio": true}, "sections": {"sections": {"title": true, "kind": true, "layout": true, "entries": {"title": true, "sub": true, "period": true, "description": true, "tags": true, "url": true, "caption": true, "demo": true, "demoText": true, "icon": true, "symbol": true, "cover": true, "alt": true, "counts": true, "extra": {"label": true, "value": true}, "omitFromCV": true, "hideFromSite": true}, "summary": true, "navTitle": true, "jump": true, "filter": true, "omitFromMenu": true, "omitFromCV": true, "hideFromSite": true}}, "design": {"tabTitle": true, "dark": true, "allowTheme": true, "contactBar": true, "theme": true, "accent": true, "face": true, "align": true, "size": true, "density": true, "shape": true, "photoShape": true, "nav": true, "logo": true, "dot": true, "sectionIcon": true, "showGrid": true, "footerOn": true, "labels": {"home": true, "cv": true, "pdf": true, "back": true, "close": true, "print": true, "link": true, "demo": true, "all": true, "week": true, "menu": true, "contactTitle": true, "mode": true}}};
+const editorStyles="*{box-sizing:border-box}\n:root{font:16px/1.45 'DM Sans',Arial,sans-serif;--ink:#191b1b;--sub:#5f6362;--line:#e0e2df;--accent:#f1501b;--fog:#f4f5f3;--pale:#fff1e9;--green:#166348;color:var(--ink);background:var(--fog);overflow-wrap:anywhere}\nbody,h1,h2,h3,p{margin:0}body{min-height:100dvh}\nbutton,a,label.pick{font:inherit;cursor:pointer;touch-action:manipulation;color:var(--ink);font-size:.94rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;background:white;gap:8px;border:1px solid var(--line);border-radius:11px;min-height:44px;padding:9px 15px;line-height:1.28;text-decoration:none;text-align:center}\nbutton:disabled{opacity:.4;cursor:auto}\nbutton:not(:disabled):hover,a:hover,label.pick:hover{border-color:#979c99}\na:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,.pick:focus-within{outline:3px solid #2976da;outline-offset:2px}\nh1,h2,h3{letter-spacing:-.043em;line-height:1.15}h1{font-size:2rem}h2{font-size:1.42rem}h3{font-size:1.12rem}\np,.hint,.note,small{font-size:.91rem;color:var(--sub);line-height:1.46}\nheader,.spread,.bar,.brand,.controls,.previewBar,.segment,.stackRow,.row{display:flex;align-items:center;gap:10px}\nheader,.spread,.bar,.previewBar{justify-content:space-between}\nheader{padding:14px 24px;position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);z-index:8;min-height:76px}\n.brand{letter-spacing:-.04em;font-size:1.18rem;line-height:1.15}\n.brandIcon{display:grid;place-items:center;width:39px;height:39px;background:var(--accent);border-radius:13px;flex:none}\n.brandIcon svg{width:31px;height:31px}\n#status{display:block;margin-top:3px;font-size:.81rem;letter-spacing:0;color:var(--sub)}\n#status.good{color:var(--green)}.controls{gap:9px}\n.primary,a.primary{background:var(--ink);border-color:var(--ink);color:white;font-weight:700}\n.primary:not(:disabled):hover{background:#373b3a}\n.circle{padding:0;min-width:44px;height:44px;font-size:1.5rem;border-radius:50%;flex:none}\nsvg{flex:none;display:block}\n#notice,.bar{padding:12px 24px;color:#77320e;background:#fff1da;border-bottom:1px solid #ebd8bb;font-size:.94rem}\n#notice{position:sticky;top:76px;z-index:6}\n.bar{background:#e9f5ef;color:var(--green);flex-wrap:wrap}\nmain{display:grid;grid-template-columns:102px minmax(375px,465px) minmax(0,1fr);align-items:start}\nnav{position:sticky;top:76px;height:calc(100dvh - 76px);padding:18px 8px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px;background:#fff;overflow:auto}\nnav button{border:0;flex-direction:column;gap:5px;font-size:.88rem;color:#575e5d;padding:12px 4px;min-height:66px}\nnav [aria-current],.activeTab{background:var(--pale);color:#a5330a}\n#formArea{border-right:1px solid var(--line);background:#fcfcfb;min-height:calc(100dvh - 76px);min-width:0}\n#form{max-width:660px;margin:auto;padding:27px 23px 64px}\n.top{margin-bottom:20px}.top p{margin-top:8px}.top .spread{flex-wrap:wrap}\n.card,.listBox,details{padding:18px;border:1px solid var(--line);border-radius:17px;background:#fff;box-shadow:0 2px 3px #213b2b04;margin-bottom:14px;min-width:0}\n.card>h3:first-child{margin-bottom:15px}\n.card .card,.card details,details details{margin-top:14px;padding:13px;box-shadow:none;border-radius:12px}\n.card>:last-child,details>:last-child{margin-bottom:0}\n.field{display:block;margin:0 0 16px;font-size:.93rem;font-weight:700;min-width:0}\n.field em{font-weight:400;font-style:normal;color:#666}.field small{font-weight:400;display:block;margin-top:5px}\ninput:not([type=checkbox],[type=file]),textarea,select{display:block;min-width:0;width:100%;border:1px solid #d7dad7;background:#fff;color:#171918;border-radius:10px;min-height:46px;margin-top:6px;padding:11px 12px;font:400 1rem/1.38 'DM Sans',Arial,sans-serif}\ntextarea{resize:vertical;min-height:102px}\ninput[type=color]{padding:5px!important;cursor:pointer}\nselect{appearance:none;padding-right:28px;background:linear-gradient(45deg,transparent 50%,#333 50%) calc(100% - 18px) 51%/5px 5px no-repeat,linear-gradient(135deg,#333 50%,transparent 50%) calc(100% - 13px) 51%/5px 5px no-repeat}\n.toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:49px;padding:8px 0;font-size:.95rem;font-weight:600;cursor:pointer}\n.toggle+.toggle{border-top:1px solid #eee}\n.toggle+label.field{margin-top:12px}\n.toggle input{appearance:none;margin:0;flex:none;width:44px;height:26px;background:#ccd0cd;border-radius:100px;padding:3px;cursor:pointer}\n.toggle input:checked{background:#242928}\n.toggle input:before{content:\"\";display:block;background:#fff;width:20px;height:20px;border-radius:50%;box-shadow:0 1px 2px #0002}\n.toggle input:checked:before{transform:translateX(18px)}\n.portrait{display:flex;align-items:center;gap:17px;margin-bottom:18px}\n.portrait img,.placeholder{height:90px;width:90px;object-fit:cover;background:var(--pale);border-radius:16px;flex:none}\n.placeholder{display:grid;place-items:center;font-weight:700;font-size:1.75rem;letter-spacing:-.04em;color:#ac340b}\n.portrait .row{margin-top:7px;gap:8px;flex-wrap:wrap}\n.pick{position:relative;overflow:hidden}\n.pick input{position:absolute;inset:0;opacity:0;font-size:16px;cursor:pointer;width:100%;height:100%}\n.plain,.back,.danger{background:transparent;border:0;padding:7px;color:var(--sub)}\n.danger{color:#a82614}.back{padding:0;margin-bottom:10px;font-size:.93rem}\nsummary{font-weight:700;cursor:pointer;letter-spacing:-.025em;min-height:32px;line-height:32px}\ndetails[open]>summary{margin-bottom:13px}\n.listBox{padding:4px 13px}\n.stackRow{width:100%;justify-content:space-between;border:0;border-radius:0;padding:14px 0;min-height:66px;text-align:left;min-width:0;line-height:1.28}\n.stackRow+.stackRow{border-top:1px solid var(--line)}\n.stackRow span.copy{flex:1;min-width:0}\n.stackRow b{display:block;font-size:1rem;letter-spacing:-.024em}\n.stackRow small{display:block;color:var(--sub);font-weight:400;margin-top:3px}\n.stackRow:hover{color:#be3907}\n.tile{width:39px;height:39px;color:#b13e12;background:var(--pale);border-radius:11px;display:grid;place-items:center;flex:none}\n.minihead{font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:45px;margin:16px 0 8px}\n.foot{margin-top:15px;padding-top:12px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center}\n.foot button{min-width:45px;padding:8px}.foot .danger{margin-left:auto}\n.wide{width:100%}.row{flex-wrap:wrap}.pad{margin-top:12px}\n#preview{position:sticky;top:76px;height:calc(100dvh - 76px);display:flex;gap:13px;flex-direction:column;padding:20px 4% 15px;min-width:0}\n.previewBar strong{font-size:.94rem}\n.segment{gap:0;padding:3px;border:1px solid var(--line);border-radius:12px;background:#e9ebe8}\n.segment button{min-height:34px;border-radius:9px;font-size:.87rem;border:0;color:#5e6360;background:none;padding:5px 14px}\n.segment .active{background:#fff;box-shadow:0 1px 4px #0001;color:var(--ink)}\n#stage{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden;border-radius:18px;box-shadow:0 10px 36px #202a2612,0 0 0 1px #dde1dc;background:white;margin:auto;width:100%}\n#stage.phone{max-width:399px}\niframe{border:0;position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:top left;background:white}\n#previewNote{text-align:center;font-size:.83rem}\n#closePreview,nav .previewOnly{display:none}\n#modal{border:1px solid var(--line);border-radius:21px;padding:22px;background:white;width:min(93vw,455px);max-height:88dvh;box-shadow:0 20px 80px #0002;color:var(--ink)}\n#modal::backdrop{background:#16191991}\n#modal p{margin:12px 0}\n#modal .wide{margin-top:10px;min-height:48px}\n.callout{background:var(--pale);border-radius:12px;padding:14px;margin:15px 0;color:#72290a;font-size:.94rem}\n.callout code{font-size:.92rem}\n.help{padding:8px 3px}\n.help strong{color:var(--ink)}\n#body a[href]:hover{text-decoration:underline;text-underline-offset:4px}\n[hidden]{display:none!important}\n@media(max-width:1020px){\n main{grid-template-columns:85px 380px minmax(0,1fr)}\n #form{padding-inline:16px}\n}\n@media(max-width:840px){\n header{padding:10px 15px;min-height:66px}\n .brandIcon{height:34px;width:34px;border-radius:10px}\n .brandIcon svg{width:26px}\n .brand{font-size:1.05rem;gap:8px}\n .controls{gap:7px}#save{padding:9px 13px;min-height:42px;font-size:.91rem}\n #undo{min-width:37px;height:37px;font-size:1.35rem}\n #status{font-size:.77rem}\n main{display:block}\n #formArea{border:0;min-height:calc(100dvh - 66px)}\n #form{padding:23px 16px calc(104px + env(safe-area-inset-bottom))}\n nav{position:fixed;left:0;bottom:0;top:auto;width:100%;height:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:9;border:0;border-top:1px solid var(--line);gap:0;padding:5px 6px calc(6px + env(safe-area-inset-bottom))}\n nav button,nav .previewOnly{display:flex;font-size:.8rem;min-height:60px;padding:7px 1px;gap:4px}\n h1{font-size:1.85rem}\n .bar{padding:10px 15px;gap:7px;font-size:.89rem}\n #notice{top:66px;padding:10px 14px;font-size:.88rem}\n #preview{display:none;position:static;height:calc(100dvh - 146px - env(safe-area-inset-bottom));padding:8px 10px;gap:9px}\n body.showPreview #formArea{display:none}\n body.showPreview #preview{display:flex}\n #closePreview{display:flex;padding:5px 10px;min-height:38px}\n .previewBar strong{font-size:.86rem}\n .segment button{padding:5px 10px}\n .card,details{padding:16px}\n .portrait img,.placeholder{width:78px;height:78px}.portrait{gap:13px}\n}\n@media(max-width:390px){\n .brandIcon{display:none}\n .portrait .row{gap:0}\n .card,details{padding:13px}\n #form{padding-inline:12px}\n .pick{padding-inline:10px!important}\n}\n@media(max-width:345px){\n .brand{font-size:.95rem}#status{font-size:.73rem}\n header{padding-inline:9px}\n .previewBar strong{display:none}\n nav button{font-size:.74rem}\n}\n";
+const editorHTML="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src data: blob:; frame-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\">\n<meta name=\"theme-color\" content=\"#fafaf9\"><title>Portfolio Studio</title>\n<link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"studio.css\">\n<script src=\"studio.js\" defer></script>\n</head>\n<body>\n<header><div class=\"brand\"><span class=\"brandIcon\"><svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"white\" stroke-width=\"3\" stroke-linejoin=\"round\"><path d=\"m4 12 12-7 12 7-12 7zM4 18l12 7 12-7\"/></svg></span><div><b>Portfolio Studio</b><span id=\"status\" role=\"status\">Loading portfolio…</span></div></div>\n<div class=\"controls\"><button id=\"undo\" class=\"circle\" title=\"Undo\" aria-label=\"Undo\" disabled>↶</button><button id=\"save\" class=\"primary\" disabled>Save update</button></div></header>\n<div id=\"notice\" role=\"alert\" hidden></div>\n<div id=\"resumeDraft\" class=\"bar\" hidden></div>\n<main>\n <nav id=\"tabs\" aria-label=\"Editor\"></nav>\n <section id=\"formArea\"><div id=\"form\"><h1>Loading…</h1><noscript>JavaScript is required for this editor. The public portfolio works without it.</noscript></div></section>\n <section id=\"preview\"><div class=\"previewBar\"><strong>Live preview</strong><div class=\"segment\"><button id=\"narrow\" aria-label=\"Phone preview\">Phone</button><button id=\"wide\" aria-label=\"Desktop preview\" class=\"active\">Desktop</button></div><button id=\"closePreview\">Edit</button></div>\n <div id=\"stage\"><iframe title=\"Draft portfolio\" sandbox=\"allow-downloads\" referrerpolicy=\"no-referrer\"></iframe></div>\n <div class=\"note\" id=\"previewNote\">Preview only · Changes stay on this device until you commit them on GitHub.</div></section>\n</main>\n<dialog id=\"modal\" aria-labelledby=\"dialogTitle\"><div class=\"spread\"><h2 id=\"dialogTitle\"></h2><button type=\"button\" id=\"close\" class=\"circle\" aria-label=\"Close dialog\">×</button></div><div id=\"body\"></div></dialog>\n</body></html>\n";
+
+// This editor only changes a local draft. All writes to the real site are made
+// by the owner in GitHub's own upload screen. Never ask for credentials.
+async function studio(){
+ const $=q=>document.querySelector(q);
+ const message=(v='')=>{$('#notice').textContent=v;$('#notice').hidden=!v};
+ const ensure=(ok,msg)=>{if(!ok)throw Error(msg)};
+ const loading=async url=>{
+  const r=await fetch(url,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+  ensure(r.ok,'Could not read portfolio data. Check your connection and refresh.');
+  return r.json();
+ };
+ const status=(t,ok=false)=>{$('#status').textContent=t;$('#status').classList.toggle('good',ok)};
+ try{
+ const src=await loading('./data.json');
+ const {repo,sha,branch,legacy,commonCSS}=src;
+ let state=src.state;
+ const raw=repo&&sha?'https://raw.githubusercontent.com/'+repo+'/'+sha+'/':'';
+ const base=repo?'https://github.com/'+repo:'';
+ const upload=base+'/upload/'+encodeURIComponent(branch);
+ function photo(k){
+  if(!k)return '';
+  const url=Object.hasOwn(state.images,k)?state.images[k]:Object.hasOwn(legacy,k)?legacy[k]:'';
+  ensure(url,'Choose the photo or cover again. A file is missing.');
+  return url;
+ }
+ const {checkState,unpack,pack,publicHTML,findMedia,types,layouts,iconList,labelDefaults,E,icon}=portfolioTools(commonCSS,photo,ensure);
+ delete types.documents;
+ if(!state){
+  status('Loading from GitHub…');
+  ensure(raw,'Hidden records require the online version of the editor.');
+  const get=t=>loading(raw+'portfolio-'+t+'.json');
+  const p=await get('profile');
+  state=p.studio?unpack(p):unpack(p,await get('sections'),await get('design'));
+  if(src.warning){state.profile.photo='';state.profile.art='auto'}
+ }
+ state.images||={};
+ state.profile.links||=[];
+ state.design.labels||={};
+ state.sections.forEach(s=>s.entries||=[]);
+ // A hidden V3 cover (or an avatar temporarily replaced by artwork) may be
+ // absent from the public page. Load only an explicit public image path.
+ if(raw){
+  for(const key of findMedia(state)){
+   if(Object.hasOwn(legacy,key)||Object.hasOwn(state.images,key))continue;
+   const file=String(key).replace(/^\/+/, '');
+   if(!/^(?:portfolio-images\/(?:[^/\\?#]+\/)*[^/\\?#]+\.(?:jpe?g|webp|png)|profile\.jpe?g)$/i.test(file)||file.split('/').some(n=>n.startsWith('.')))continue;
+   const paths=[file];if(/^portfolio-images\/profile\.jpe?g$/i.test(file))paths.push('profile.jpeg','profile.jpg');
+   for(const path of paths)try{
+    const r=await fetch(raw+path.split('/').map(encodeURIComponent).join('/'),{credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!r.ok)continue;
+    const b=await r.blob();
+    if(!/^image\/(jpg|jpeg|webp|png)$/i.test(b.type)||b.size>3*1024*1024)continue;
+    legacy[key]=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(b)});
+    break;
+   }catch{}
+  }
+ }
+ const initial=structuredClone(state);
+ const phone=window.matchMedia('(max-width:840px)');
+ let tab='Profile',section=-1,entry=-1,previewPhone=phone.matches,dirty=false,awaiting=false;
+ let snapshot=[],lastEdit='',fieldId=0,actionId=0,actions={},inputs={},timer=0,renderJob=0;
+ let db=null,revision=sha||'local',draftKey='draft:'+repo+':'+location.pathname,restore=null;
+ const form=$('#form'),nav=$('#tabs'),modal=$('#modal'),frame=$('iframe');
+ function openDb(){
+  return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('portfolio-studio-v4',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('drafts');
+   req.onerror=()=>reject(req.error);req.onblocked=()=>reject(Error('Storage busy'));
+   req.onsuccess=()=>resolve(req.result);
+  })
+ }
+ function store(operation,data){
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('drafts',operation==='get'?'readonly':'readwrite'),os=tx.objectStore('drafts');
+   const r=operation==='put'?os.put(data,draftKey):os[operation](draftKey);
+   tx.oncomplete=()=>resolve(r.result);tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);
+  });
+ }
+ function cleanImages(){
+  const used=new Set(findMedia(state));
+  for(const k of Object.keys(state.images))if(!used.has(k))delete state.images[k];
+ }
+ let generation=0;
+ async function persist(){
+  if(!dirty||awaiting)return;
+  const g=++generation;
+  try{
+   if(!db)throw Error('Unavailable');
+   await store('put',{revision,data:state});
+   if(g===generation)status('Draft on device',true);
+  }catch{status('Draft in this tab only');}
+ }
+ function change(){
+  dirty=true;generation++;
+  if(restore){restore=null;$('#resumeDraft').hidden=true}
+  status('Editing draft');$('#undo').disabled=!snapshot.length;
+  clearTimeout(timer);timer=setTimeout(persist,380);
+  clearTimeout(renderJob);renderJob=setTimeout(review,320);
+ }
+ function remember(group=''){
+  if(group&&lastEdit===group)return;
+  // Keep encoded pictures as shared immutable strings across undo snapshots.
+  const {images,...rest}=state;
+  snapshot.push({...structuredClone(rest),images:{...images}});
+  if(snapshot.length>12)snapshot.shift();
+  lastEdit=group;
+ }
+ function go(t=tab,s=-1,i=-1){
+  tab=t;section=s;entry=i;lastEdit='';reviewingCV=false;$('#closePreview').textContent='Edit';$('#closePreview').style.display='';
+  document.body.classList.remove('showPreview');draw();window.scrollTo(0,0);review();
+ }
+ function modify(fn,redraw=true){
+  remember();fn();cleanImages();change();
+  if(redraw)draw();
+ }
+ function warn(err){message(err?.message||'Could not update the draft.');}
+ const modalShow=(title,html)=>{
+  $('#dialogTitle').textContent=title;$('#body').innerHTML=html;
+  if(!modal.open)modal.showModal();
+  modal.scrollTop=0;
+ };
+ $('#close').onclick=()=>modal.close();
+ function confirmAction(title,body,fn){
+  modalShow(title,'<p>'+E(body)+'</p><button class="primary wide" id="confirm">Confirm</button><button class="wide" id="cancel">Cancel</button>');
+  $('#cancel').onclick=()=>modal.close();$('#confirm').onclick=()=>{modal.close();fn()};
+ }
+ function act(fn){actions[++actionId]=fn;return ' data-act="'+actionId+'"'}
+ function btn(caption,fn,cls='',sym='',disabled=false){
+  return '<button class="'+cls+'" '+(disabled?'disabled':'')+act(fn)+'>'+(sym?icon(sym):'')+E(caption)+'</button>';
+ }
+ function input(o,k,kind='',after){
+  inputs[++fieldId]={o,k,kind,after};return ' data-field="'+fieldId+'"';
+ }
+ const msg=s=>s?'<small>'+E(s)+'</small>':'';
+ function field(o,k,label,max=120,hint='',long=false,placeholder=''){
+  const value=E(o[k]??'');
+  const common=input(o,k)+' maxlength="'+max+'" placeholder="'+E(placeholder)+'"';
+  return '<label class="field">'+E(label)+(long?'<textarea rows="3"'+common+'>'+value+'</textarea>':'<input type="text"'+common+' value="'+value+'">')+msg(hint)+'</label>';
+ }
+ function choice(o,k,label,opts,def){
+  return '<label class="field">'+E(label)+'<select'+input(o,k,'choice')+'>'+Object.entries(opts).map(([v,l])=>'<option value="'+E(v)+'"'+((o[k]||def)===v?' selected':'')+'>'+E(l)+'</option>').join('')+'</select></label>';
+ }
+ const toggle=(o,k,l,def=false)=>'<label class="toggle">'+E(l)+'<input type="checkbox"'+input(o,k,'check')+((o[k]??def)?' checked':'')+'></label>';
+ const head=(title,note='')=>'<div class="top"><h1>'+E(title)+'</h1>'+(note?'<p>'+E(note)+'</p>':'')+'</div>';
+ const card=(title,inside)=>'<div class="card">'+(title?'<h3>'+E(title)+'</h3>':'')+inside+'</div>';
+ const more=(title,inside,open=false)=>'<details'+(open?' open':'')+'><summary>'+E(title)+'</summary>'+inside+'</details>';
+ const hint=t=>'<p class="hint">'+E(t)+'</p>';
+ const ico=kind=>({projects:'code',focus:'layers',skills:'terminal',education:'school',certificates:'medal',experience:'case',coding:'terminal',about:'person',activity:'chart',contact:'mail',results:'paper',awards:'medal'}[kind]||'folder');
+ function row(label,detail,sym,fn){
+  return '<button class="stackRow"'+act(fn)+'><span class="tile">'+icon(sym,21)+'</span><span class="copy"><b>'+E(label)+'</b><small>'+E(detail)+'</small></span><span aria-hidden="true">›</span></button>';
+ }
+ function collection(list,drawItem){return list.length?'<div class="listBox">'+list.map(drawItem).join('')+'</div>':''}
+ function order(arr,i,label,move,remove){
+  const shift=n=>{
+   modify(()=>{const el=arr.splice(i,1)[0];arr.splice(i+n,0,el)},false);if(move)move(i+n);else draw();
+  };
+  return '<div class="foot">'+btn('Up',()=>shift(-1),'','up',i===0)+btn('Down',()=>shift(1),'','down',i===arr.length-1)+btn('Delete',()=>confirmAction('Delete '+label+'?','This changes your draft. Undo is available until you close this page.',()=>{modify(()=>arr.splice(i,1),false);if(remove)remove();else draw()}),'danger','trash')+'</div>';
+ }
+ function visible(o){return toggle(o,'omitFromCV','Leave out of résumé & PDF')+toggle(o,'hideFromSite','Hide on public page')+hint('Hidden items stay in your public repository. Never enter private information.')}
+ function pictureBox(o,k,label){
+  let url='';
+  try{url=photo(o[k])}catch{}
+  const ph=state.profile.name.trim().split(/\s+/).slice(0,2).map(s=>s[0]).join('').toUpperCase();
+  const pick='<label class="pick">'+icon('export',17)+(url?'Change photo':'Choose photo')+'<input aria-label="'+E(label)+'" type="file" accept="image/jpeg,image/png,image/webp"'+input(o,k,'image')+'></label>';
+  const remove=!!o[k]?btn('Remove',()=>modify(()=>{o[k]='';if(k==='photo')o.art='auto'}),'danger'):'';
+  return '<div class="portrait">'+(url?'<img src="'+E(url)+'" alt="">':'<span class="placeholder">'+(k==='photo'?E(ph):icon('folder',29))+'</span>')+'<div><b>'+E(label)+'</b><div class="row">'+pick+remove+'</div></div></div>';
+ }
+ const artOpts={auto:'My photo or default artwork',sculpture:'3D knot',bloom:'3D rosette',orbit:'3D orbit',none:'Text only',photo:'My photo'};
+ function profileUI(){
+  const p=state.profile;
+  return head('Profile','Add your photo and the details visitors see first.')+
+   (src.warning&&!p.photo?'<div class="callout">'+E(src.warning)+'</div>':'')+
+   card('',pictureBox(p,'photo','Profile photo')+choice(p,'art','Show on homepage',artOpts,'auto')+choice(state.design,'photoShape','Photo shape',{soft:'Rounded',circle:'Circle',square:'Square'},'soft')+hint('Public images only. JPG, PNG or WebP. Photos are resized on your device.'))+
+   card('Introduction',field(p,'name','Full name',70)+field(p,'role','Headline',110)+field(p,'label','Year or short label',60)+field(p,'bio','About me',1500,'',true)+toggle(p,'available','Show availability')+field(p,'badge','Availability text',60))+
+   '<div class="minihead">Contact & social links'+btn('Add link',()=>{modify(()=>p.links.push({title:'',url:''}));focusNew('newLink')},'','plus',p.links.length>=16)+'</div>'+
+   (p.links.length?p.links.map((x,i)=>'<div '+(i===p.links.length-1?'id="newLink"':'')+'>'+more(x.title||'New link',field(x,'title','Label',50)+field(x,'url','Web address or email',500,'Use https:// or a plain email address.')+toggle(x,'button','Show as button')+visible(x)+order(p.links,i,'link'),!x.title)+'</div>').join(''):hint('Add public links such as GitHub, LinkedIn or a work email.'))+
+   '<div class="pad">'+more('Logo & footer',field(p,'mark','Logo letters',5,'Blank uses initials.')+field(p,'footer','Footer text'))+'</div>'+help();
+ }
+ function focusNew(id){
+  const el=document.getElementById(id);
+  if(!el)return;
+  el.querySelector('input')?.focus();el.scrollIntoView({block:'center'});
+ }
+ const back=(label,fn)=>btn('‹  '+label,fn,'back');
+ function sectionsUI(){
+  const list=state.sections;
+  if(section<0){
+   return head('Sections','Select a section to edit its content, order or layout. Empty sections stay off the website.')+
+    collection(list,(s,i)=>row(s.title||'Untitled',s.hideFromSite?'Hidden':s.entries.length?s.entries.length+' '+(s.entries.length===1?'item':'items')+' · '+(layouts[s.layout]||'List'):'Add first item',ico(s.kind),()=>go('Sections',i)))+
+    btn('New section',()=>{modify(()=>list.push({title:'',kind:'custom',layout:'list',entries:[]}),false);go('Sections',list.length-1)},'wide','plus',list.length>=30)+help();
+  }
+  const s=list[section],arr=s.entries;
+  if(entry>=0)return entryUI(s);
+  return back('All sections',()=>go('Sections'))+head(s.title||'New section')+
+   card('',field(s,'title','Section title',60)+choice(s,'kind','Content type',types,'custom')+choice(s,'layout','Layout',layouts,'list'))+
+   '<div class="minihead">Items'+btn('Add item',()=>{modify(()=>arr.push({title:'',extra:[]}),false);go(tab,section,arr.length-1)},'primary','plus',arr.length>=60)+'</div>'+
+   (arr.length?collection(arr,(i,n)=>row(i.title||'Untitled',i.hideFromSite?'Hidden':i.sub||i.period||'Edit details',ico(s.kind),()=>go(tab,section,n))):card('',hint('Tap Add item to show something here.')))+
+   more('Intro, navigation & visibility',field(s,'summary','Section introduction',900,'',true)+field(s,'navTitle','Short menu label',36)+field(s,'jump','Shortcut button under your name',45)+toggle(s,'filter','Enable tag filters')+toggle(s,'omitFromMenu','Leave out of navigation')+visible(s))+
+   card('Section order',order(list,section,'section and its items',n=>go(tab,n),()=>go(tab)));
+ }
+ function entryUI(s){
+  const it=s.entries[entry];it.extra||=[];
+  const caution=['certificates','results'].includes(s.kind)?'<div class="callout">Use a public score or certificate verification link. Keep marksheets, IDs and roll numbers private.</div>':'';
+  const sub=s.kind==='education'?'College or school':s.kind==='certificates'?'Issued by':'Subtitle or organisation';
+  const link=s.kind==='certificates'?'Certificate verification URL':s.kind==='projects'?'Source link':'Link';
+  return back(s.title,()=>go(tab,section))+head(it.title?'Edit item':'New item',s.title)+caution+
+   card('',field(it,'title','Title',120)+field(it,'sub',sub,180)+field(it,'period','Date or period',60)+field(it,'description','Description or outcome',2400,'',true)+field(it,'tags','Tags',240,'Separate tags with commas.')+(s.kind==='activity'?field(it,'counts','Contributions per week',440,'Enter up to 52 numbers, separated by commas.'):''))+
+   card('Links',field(it,'url',link,500,'Use https:// or a plain email.')+field(it,'caption','Link text',50)+field(it,'demo','Demo or second link',500)+field(it,'demoText','Second link text',50))+
+   card('Image & icon',pictureBox(it,'cover','Cover image')+field(it,'alt','Image description',140)+choice(it,'icon','Icon',iconList,'auto')+field(it,'symbol','Custom icon text',5))+
+   '<div class="minihead">Extra details'+btn('Add field',()=>{modify(()=>it.extra.push({label:'',value:''}));focusNew('newField')},'','plus',it.extra.length>=15)+'</div>'+
+   it.extra.map((f,i)=>'<div '+(i===it.extra.length-1?'id="newField"':'')+'>'+card('',field(f,'label','Label',45)+field(f,'value','Value',300)+order(it.extra,i,'field'))+'</div>').join('')+
+   more('Visibility',visible(it))+card('Item order',order(s.entries,entry,'item',n=>go(tab,section,n),()=>go(tab,section)))+
+   btn('Done editing item',()=>go(tab,section),'wide primary');
+ }
+
+
+ function designUI(){
+  const d=state.design;
+  const title={home:'Home',cv:'View résumé',pdf:'PDF download',back:'Back to top',close:'Close',print:'Print hint',link:'Default link',demo:'Live demo',all:'All tags',week:'Weekly activity',menu:'Menu',contactTitle:'Contact title',mode:'Theme switch'};
+  return head('Design','Style the page. Open Preview to check your changes.')+
+   card('Colour & type',choice(d,'theme','Accent',{orange:'Orange',blue:'Blue',green:'Green',purple:'Purple',pink:'Pink'},'orange')+
+    '<label class="field">Custom accent<input type="color" value="'+E(d.accent||'#ff5219')+'"'+input(d,'accent')+'><small>Custom colour overrides the preset.</small></label>'+
+    btn('Use preset colour',()=>modify(()=>d.accent=''),'wide')+toggle(d,'dark','Start in dark mode')+toggle(d,'allowTheme','Let visitors switch themes',true)+
+    choice(d,'face','Heading type',{sans:'Modern sans',serif:'Serif',mono:'Monospace'},'sans')+choice(d,'size','Name size',{normal:'Medium',small:'Small',large:'Large'},'normal'))+
+   card('Layout',choice(d,'align','Photo or artwork position',{right:'Right / below',left:'Left / above'},'right')+choice(d,'density','Spacing',{regular:'Regular',compact:'Compact'},'regular')+choice(d,'shape','Button corners',{round:'Pill',soft:'Soft',square:'Square'},'round')+
+    Object.entries({nav:'Top navigation',logo:'Logo',dot:'Accent dots',sectionIcon:'Section icons',showGrid:'Background dots',footerOn:'Footer',contactBar:'Repeat profile links at the bottom'}).map(([k,l])=>toggle(d,k,l,true)).join(''))+
+   more('Buttons & labels',field(d,'tabTitle','Browser tab title')+Object.entries(labelDefaults).map(([k,v])=>field(d.labels,k,title[k],60,'',false,v)).join(''))+help();
+ }
+ function resumeUI(){
+  const p=state.profile;
+  return head('Résumé','Your résumé uses your profile and sections. Adjust the copy here for applications.')+
+  card('Download options',toggle(p,'showCV','View résumé button',true)+toggle(p,'showPDF','Downloadable PDF',true)+hint('For Hindi and some special characters, use the browser’s Print or Save as PDF option from View résumé on your website.'))+
+  card('Résumé introduction',field(p,'cvTitle','Résumé headline',120,'Leave blank to use your profile headline.')+toggle(p,'resumeBio','Include a summary',true)+field(p,'cvBio','Summary',1500,'Leave blank to use your profile bio.',true))+
+  card('Leave out of résumé',hint('Checked sections stay on your website but are left out of the résumé and PDF.')+state.sections.map(s=>toggle(s,'omitFromCV',s.title||'Untitled section')).join(''))+
+  btn('Preview résumé',()=>showPreview(true),'wide','paper',!p.showCV&&!p.showPDF);
+ }
+ function help(){
+  return '<div class="help">'+hint('Anyone can open this editor. Your draft stays in this browser. Only a GitHub account with write access can publish.')+
+  '<div class="row pad">'+btn('How to publish',guide,'','save')+btn('Reset draft',reset,'danger')+'</div></div>';
+ }
+ function reset(){
+  confirmAction('Reset draft?','Your unpublished changes on this device will be discarded. No GitHub files will change.',async()=>{
+   clearTimeout(timer);generation++;snapshot=[];dirty=false;restore=null;state=structuredClone(initial);$('#resumeDraft').hidden=true;
+   if(db)try{await store('delete')}catch{message('Could not clear saved draft.')}
+   $('#undo').disabled=true;status('Published version');go('Profile');
+  });
+ }
+ function draw(){
+  actions={};inputs={};fieldId=0;actionId=0;lastEdit='';
+  const screens={Profile:profileUI,Sections:sectionsUI,Design:designUI,'Résumé':resumeUI};
+  const items={Profile:'person',Sections:'layers',Design:'edit','Résumé':'paper',Preview:'eye'};
+  const active=document.body.classList.contains('showPreview')?'Preview':tab;
+  nav.innerHTML=Object.entries(items).map(([name,sym])=>'<button '+(name===active?'aria-current="page"':'')+(name==='Preview'?' class="previewOnly"':'')+act(()=>name==='Preview'?showPreview(false):go(name))+'>'+icon(sym,21)+E(name)+'</button>').join('');
+  form.innerHTML=screens[tab]();
+ }
+ function fit(){
+  const stage=$('#stage');
+  if(!stage.clientWidth)return;
+  const width=previewPhone?stage.clientWidth:Math.max(1160,stage.clientWidth);
+  const scale=stage.clientWidth/width;
+  frame.style.width=width+'px';frame.style.height=Math.ceil(stage.clientHeight/scale)+'px';
+  frame.style.transform='scale('+scale+')';
+ }
+ function resize(narrow){
+  previewPhone=narrow;$('#stage').classList.toggle('phone',narrow);
+  $('#narrow').classList.toggle('active',narrow);$('#wide').classList.toggle('active',!narrow);fit();
+ }
+ let reviewingCV=false;
+ function review(force=false){
+  try{
+   const p=checkState(state);message();
+   if(!force&&phone.matches&&!document.body.classList.contains('showPreview'))return;
+   let html=publicHTML(p);
+   if(reviewingCV&&html.includes('id="resume"')){
+    html=html.replace('</style>','@media screen{.site>header,.site>main,.site>footer,.resumeBar{display:none!important}#resume{display:block!important;background:white}} </style>');
+   }
+   frame.srcdoc=html;fit();
+  }catch(e){message(e.message+' Fix this before saving.');}
+ }
+ function showPreview(cv){
+  reviewingCV=!!cv;
+  if(phone.matches){document.body.classList.add('showPreview');draw();window.scrollTo(0,0)}
+  else if(cv){$('#closePreview').style.display='inline-flex';$('#closePreview').textContent='Website'}
+  review(true);
+ }
+ $('#closePreview').onclick=()=>{reviewingCV=false;$('#closePreview').style.display='';$('#closePreview').textContent='Edit';document.body.classList.remove('showPreview');draw();review()};
+ $('#narrow').onclick=()=>resize(true);$('#wide').onclick=()=>resize(false);
+ if('ResizeObserver' in window)new ResizeObserver(fit).observe($('#stage'));
+ window.addEventListener('resize',fit);
+ phone.addEventListener('change',()=>{document.body.classList.remove('showPreview');reviewingCV=false;resize(phone.matches);draw();review()});
+ document.addEventListener('click',ev=>{
+  const el=ev.target.closest('[data-act]');
+  if(!el||awaiting)return;
+  try{actions[el.dataset.act]?.()}catch(e){warn(e)}
+ });
+ async function convert(file){
+  ensure(['image/jpeg','image/png','image/webp'].includes(file.type),'Choose a JPG, PNG or WebP image.');
+  ensure(file.size<14*1024*1024,'Choose a photo smaller than 14 MB.');
+  const image=new Image(),url=URL.createObjectURL(file);
+  try{
+   image.src=url;await image.decode();
+   ensure(image.naturalWidth*image.naturalHeight<=36000000,'Use a smaller photo, under 36 megapixels.');
+   const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+   for(const width of [1280,960,720]){
+    const ratio=Math.min(1,width/Math.max(image.naturalWidth,image.naturalHeight));
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+    ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const jpeg=canvas.toDataURL('image/jpeg',.83);
+    if(jpeg.length<1250000&&jpeg.startsWith('data:image/jpeg;base64,/9j/'))return jpeg;
+   }
+   throw Error('Choose a smaller photo.');
+  }finally{URL.revokeObjectURL(url)}
+ }
+ form.addEventListener('input',ev=>{
+  const el=ev.target,cfg=inputs[el.dataset.field];if(!cfg||cfg.kind==='image')return;
+  const {o,k,kind}=cfg;
+  remember(String(el.dataset.field));
+  o[k]=kind==='check'?el.checked:el.value;
+  if(o===state.design&&k==='theme'){o.accent='';form.querySelector('[type=color]').value=({orange:'#ff5219',blue:'#2d65fc',green:'#009873',purple:'#9952ea',pink:'#e63076'})[o.theme]}
+  change();
+ });
+ form.addEventListener('change',async ev=>{
+  const el=ev.target,cfg=inputs[el.dataset.field];if(!cfg)return;
+  if(cfg.kind==='choice'&&cfg.k==='kind')draw();
+  if(cfg.kind!=='image'||!el.files?.[0]||awaiting)return;
+  const {o,k}=cfg;
+  clearTimeout(renderJob);
+  try{
+   awaiting=true;$('#save').disabled=true;status('Preparing image…');
+   const data=await convert(el.files[0]);
+   const key='photo_'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+   modify(()=>{state.images[key]=data;o[k]=key;if(k==='photo')o.art='auto'});
+   message();
+  }catch(e){el.value='';warn(e);status('Choose another photo')}
+  finally{awaiting=false;$('#save').disabled=false;}
+ });
+ $('#undo').onclick=()=>{
+  if(!snapshot.length||awaiting)return;
+  state=snapshot.pop();if(!state.sections[section]){section=-1;entry=-1}else if(!state.sections[section].entries[entry])entry=-1;
+  draw();change();
+ };
+ function guide(){
+  modalShow('Publish from your phone','<p>Make all your edits together. Use <strong>Preview</strong> to check the result.</p><p>Tap <strong>Save update</strong>, then download the single file. GitHub par <strong>Choose your files</strong> se wahi file chuno, phir <strong>Commit changes</strong> karo.</p><p>Keep the filename exactly <b>portfolio-profile.json</b>. Agar phone ne (1) joda hai, toh upload se pehle naam theek karo.</p><p>Wait for <b>Publish portfolio</b> to finish, then refresh this page. Your public website and résumé update together.</p><div class="callout">Use this editor for all changes after your first upload. The older sections and design files become backups. Hidden data in the repository stays public.</div>');
+ }
+ function anchor(url,text,cls=''){
+  return '<a class="wide '+cls+'" href="'+E(url)+'" target="_blank" rel="noopener noreferrer">'+E(text)+'</a>';
+ }
+ $('#save').onclick=async()=>{
+  if(awaiting)return;
+  try{
+   checkState(state);cleanImages();const json=pack(state);
+   const checked=unpack(JSON.parse(json));checkState(checked);message();
+   clearTimeout(timer);await persist();
+   modalShow('Save update','<p>Ek file mein saare edits aur nayi photos hain. Abhi website par kuch nahi badla hai.</p>'+
+   '<div class="callout"><b>portfolio-profile.json</b><br>'+Math.ceil(new Blob([json]).size/1024)+' KB · For a public repository<br>Private marksheets, identity documents aur passwords ismein mat rakho.</div>'+
+   '<button class="primary wide" id="download">1. Download update</button>'+
+   '<div id="publishStep" hidden><p>Phone mein filename <b>portfolio-profile.json</b> hi hona chahiye. Agar naam mein (1) ho toh use hatao.</p>'+
+   (repo?anchor(upload,'2. Open GitHub upload','primary'):'<p>In your portfolio repository open <b>Add file → Upload files</b>.</p>')+
+   '<p><b>3.</b> Choose the downloaded file and select <b>Commit changes</b> on <b>'+E(branch)+'</b>. Only GitHub users with write access can publish.</p>'+
+   (repo?anchor(base+'/actions','Check deployment'):'')+'</div>'+
+   '<p>Before uploading, make sure this draft is the version you want to publish. It replaces the whole profile.</p>');
+   $('#download').onclick=()=>{
+    const a=document.createElement('a');const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));a.href=url;a.download='portfolio-profile.json';
+    document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+    $('#publishStep').hidden=false;$('#download').textContent='Download again';$('#download').classList.remove('primary');
+    $('#publishStep').scrollIntoView({block:'nearest'});
+   }
+  }catch(e){warn(e)}
+ };
+ function activate(){
+  draw();resize(previewPhone);review();$('#save').disabled=false;
+ }
+ status('Published version',true);
+ try{db=await openDb();restore=await store('get')}catch{}
+ function compareDraft(data){
+   return JSON.stringify(data,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+ }
+ if(restore?.data&&compareDraft(restore.data)===compareDraft(initial)){
+   try{await store('delete')}catch{}restore=null;
+ }
+ if(restore?.data){
+  const newer=restore.revision!==revision;
+  const bar=$('#resumeDraft');
+  bar.innerHTML='<span>'+(newer?'Website changed. There is an older draft on this device.':'A draft is saved on this device.')+'</span><div class="row"><button id="restore">Restore draft</button><button id="discard">Discard</button></div>';
+  bar.hidden=false;
+  $('#restore').onclick=()=>{
+   if(!restore)return;
+   const apply=()=>{remember();state=restore.data;bar.hidden=true;restore=null;change();go('Profile')};
+   if(newer)confirmAction('Use older draft?','Check the latest public version before uploading this draft. Publishing it would replace newer edits.',apply);else apply();
+  };
+  $('#discard').onclick=reset;
+ }
+ activate();
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)persist()});
+ }catch(e){
+  status('Editor unavailable');message('Editor load nahi hua. Refresh karke dobara try karo. '+e.message);
+  $('#form').innerHTML='<h1>Could not load portfolio</h1><p class="pad">Make sure your public GitHub repository is available. Your live page is unchanged.</p><button id="reload" class="pad">Try again</button>';
+  $('#reload').onclick=()=>location.reload();
+ }
+}
+
+
+const sourceProfile=load('profile');
+const state=unpack(sourceProfile,load('sections'),load('design'));
+activeImages=state.images;
+let warning='';
+if(state.profile.photo&&!Object.hasOwn(state.images,state.profile.photo)){
+ try{
+  resolvePicture(state.profile.photo);
+ }catch(e){
+  // Rescue a V3 setup with an invalid photo. Keep the live page and editor usable.
+  if(sourceProfile.studio)throw e;
+  state.profile.photo='';
+  if(state.profile.art==='photo')state.profile.art='auto';
+  warning='Photo load nahi hui. Photo button se gallery mein se dobara chuno.';
+  console.log('Legacy photo unavailable. Choose a photo in the editor.');
+ }
+}
+const profile=checkState(state);
+
+
 const html=publicHTML(profile);
 assert(!/<(script|iframe|embed|object|form|button)\b/i.test(html),'Unexpected interactive code in output.');
 assert(!html.includes('data-act=')&&!html.includes('PRIVATE-portfolio.json'),'Unexpected editor content.');
@@ -459,9 +967,52 @@ assert(html.includes("script-src 'none'")&&html.includes("connect-src 'none'"));
 if(profile.prefs.showPDF&&!makePDF(profile)){
  console.log('This résumé needs browser Print / Save PDF for its character set.');
 }
+
+
 const dest=join(root,'portfolio-output');
 if(!existsSync(dest))mkdirSync(dest);
 assert(lstatSync(dest).isDirectory(),'Use a regular output directory.');
-assert(readdirSync(dest).every(n=>n==='index.html'&&lstatSync(join(dest,n)).isFile()),'The output folder must contain only index.html.');
+const artifacts=['index.html','studio.js','studio.css','data.json'];
+for(const name of readdirSync(dest)){
+ assert(['edit','index.html'].includes(name),'Unexpected public file.');
+ const item=lstatSync(join(dest,name));
+ assert(name==='edit'?item.isDirectory():item.isFile(),'Unsafe public path.');
+}
+const edit=join(dest,'edit');
+if(!existsSync(edit))mkdirSync(edit);
+for(const name of readdirSync(edit))assert(artifacts.includes(name)&&lstatSync(join(edit,name)).isFile(),'Unexpected editor file.');
+const repo=process.env.GITHUB_REPOSITORY||'';
+const sha=process.env.GITHUB_SHA||'';
+const branch=process.env.GITHUB_REF_NAME||'main';
+if(repo){
+ assert(/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repo),'Unexpected repository name.');
+ assert(/^[0-9a-f]{40,64}$/.test(sha),'Missing GitHub revision.');
+ assert(/^[a-zA-Z0-9_.\/-]+$/.test(branch),'Unsupported branch name.');
+}
+// Only normal public fields go into the editor. With hidden items the browser
+// retrieves the unmodified sources from the owner's PUBLIC GitHub commit instead.
+function project(obj,keys){
+ const out={};
+ for(const [k,child] of Object.entries(keys)){
+  const v=obj?.[k];if(v==null)continue;
+  if(child===true){if(typeof v==='string'||typeof v==='boolean'||typeof v==='number')out[k]=v}
+  else out[k]=Array.isArray(v)?v.map(x=>project(x,child)):project(v,child);
+ }
+ return out;
+}
+const hasHidden=state.profile.links.some(x=>x.hideFromSite)||state.sections.some(s=>s.hideFromSite||s.entries.some(e=>e.hideFromSite));
+const current={profile:project(state.profile,sourceKeys.profile),sections:state.sections.map(s=>project(s,sourceKeys.sections.sections)),design:project(state.design,sourceKeys.design),images:{}};
+const published=new Set([profile.photo,...profile.sections.flatMap(s=>s.items.map(x=>x.cover))].filter(Boolean));
+for(const [k,url] of originalPhotos)if(published.has(url))legacy[k]=url;
+for(const [k,url] of Object.entries(state.images))if(published.has(url))current.images[k]=url;
+const pull=hasHidden||findMedia(state).some(k=>!Object.hasOwn(current.images,k)&&!Object.hasOwn(legacy,k));
+const initial={repo,branch,sha,warning,commonCSS,legacy,state:pull?null:current};
+const source="'use strict';\n"+portfolioTools.toString()+"\n("+studio.toString()+")();\n";
 writeFileSync(join(dest,'index.html'),html,'utf8');
-console.log('Ready: portfolio-output/index.html. Public sections: '+profile.sections.length);
+writeFileSync(join(edit,'index.html'),editorHTML,'utf8');
+const faceCSS=commonCSS.split('\n').filter(line=>line.startsWith('@font-face')).join('\n');
+writeFileSync(join(edit,'studio.css'),faceCSS+'\n'+editorStyles,'utf8');
+writeFileSync(join(edit,'studio.js'),source,'utf8');
+writeFileSync(join(edit,'data.json'),JSON.stringify(initial),'utf8');
+console.log('Portfolio and editor ready. Open the website followed by /edit/ after deployment.');
+
