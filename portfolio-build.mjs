@@ -1,4 +1,4 @@
-// Portfolio 4. GitHub Actions build and browser editor. No npm packages or write credentials.
+// Portfolio 4.1. Adaptive A4 PDF. GitHub Actions build and browser editor. No npm packages or write credentials.
 // This folder is for public data. Never place a private V2 backup here.
 import {readFileSync, writeFileSync, mkdirSync, lstatSync, statSync, existsSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -56,7 +56,10 @@ function legacyPicture(raw){
 }
 
 // Shared validation, résumé generation and view rendering used by both environments.
-function portfolioTools(commonCSS,asset,assert){
+function portfolioTools(commonCSS,asset,assert,repository=''){
+ // Derive the homepage only for GitHub Pages user sites, including in draft previews.
+ const [account,projectName]=repository.toLowerCase().split('/');
+ const homepage=/^[a-z0-9-]+$/.test(account)&&projectName===account+'.github.io'?'https://'+projectName+'/':'';
  const picture=asset;
  const limit=1024*1024;
 function validatePublic(data){
@@ -136,6 +139,8 @@ function normalize(profile,content,d){
   const href=url(link.url);assert(href,'Every contact link needs an address.');
   result.links.push({title:text(link.title,50)||href,url:href,button:bool(link.button),cv:!bool(link.omitFromCV)});
  }
+ // Don't add a second portfolio link or revive one the owner has omitted.
+ result.siteURL=homepage&&!(profile.links||[]).some(l=>safeLink(l.url)===homepage)?homepage:'';
  let count=0;
  for(const section of list(content.sections,30,'Sections')){
   if(bool(section.hideFromSite))continue;
@@ -247,62 +252,188 @@ function illustration(index){
  return '<svg class="motif" viewBox="0 0 52 52" stroke-width="1.45" stroke="currentColor" fill="none" aria-hidden="true">'+pattern[index%3]+'</svg>';
 }
 const fontWidths=[[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500],[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556]];
-// Generate a small, selectable-text PDF from the visible résumé. No attachments or scripts.
-// Other scripts and character sets use the browser's own Print to PDF for font shaping.
+// The same layout and PDF writer run in the editor and in GitHub Actions.
+// Reflow at several readable sizes. Never drop a field just to meet a page target.
 function makePDF(publicProfile){
  const p=cvData(publicProfile);
- const pages=[''];let y=785,unsupported=false;
- function write(op){pages[pages.length-1]+=op+'\n'}
- function space(n){if(y-n<44){pages.push('');y=785}}
- function line(raw,fs=10.7,bold=0,tone='0.13',pad=0,keep=0){
-  if(!raw)return;
-  const text=String(raw).replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—−]/g,'-').replace(/[•]/g,'·').replace(/…/g,'...').replace(/\u00a0/g,' ').replace(/\t/g,' ');
-  if(/[^\n\r\x20-\x7e\xa0-\xff]/.test(text)){unsupported=true;return}
-  const widths=fontWidths[bold],width=c=>(widths[c.charCodeAt(0)-32]||1000)*fs/1000;
-  const height=Math.round(fs*1.42);
-  space(height+pad+keep);y-=pad;
-  for(const paragraph of text.split(/\r?\n/)){
-   let cur='',used=0;
-   const flush=()=>{
-    if(!cur)return;space(height);
-    const hex=Array.from(cur.trimEnd(),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
-    write('BT /F'+bold+' '+fs+' Tf '+tone+' g 50 '+y+' Td <'+hex+'> Tj ET');
-    y-=height;cur='';used=0;
-   };
-   for(const word of paragraph.trim().split(/\s+/)){
-    let len=0;for(const c of word)len+=width(c);
-    if(used+len+width(' ')>492)flush();
-    if(cur){cur+=' ';used+=width(' ')}
-    for(const c of word){const n=width(c);if(used+n>492)flush();cur+=c;used+=n}
+ const ink='0.085 0.115 0.15',body='0.14 0.20 0.26',muted='0.24 0.31 0.38',blue='0.08 0.29 0.43';
+ const accent=accentColor(p).slice(1).match(/../g).map(c=>parseInt(c,16)/255);
+ const shade=Math.min(0.71,0.40/(.213*accent[0]+.715*accent[1]+.072*accent[2]||1));
+ const rust=accent.map(k=>(k*shade).toFixed(3)).join(' ');
+ const unsupported=new Error('Use the print layout for non-Latin text');
+ const clean=v=>{
+  const t=String(v??'').normalize('NFC').replace(/[‘’]/g,"'").replace(/[“”]/g,'"')
+   .replace(/[–—−‑]/g,'-').replace(/[•]/g,'·').replace(/…/g,'...').replace(/\s+/g,' ').trim();
+  if(/[^\x20-\x7e\xa0-\xff]/.test(t))throw unsupported;
+  return t;
+ };
+ const num=x=>String(Math.round(x*100)/100);
+ const hex=s=>Array.from(s,c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+ function measure(t,size,bold=0){
+  let sum=0;
+  for(const ch of t)sum+=fontWidths[bold][ch.charCodeAt(0)-32]||1000;
+  return sum*size/1000;
+ }
+ function wrap(text,width,size,bold){
+  const lines=[],blank=measure(' ',size,bold);
+  let current='',used=0;
+  const flush=()=>{if(current)lines.push(current);current='';used=0};
+  for(const word of text.split(' ')){
+   const len=measure(word,size,bold);
+   if(current&&used+blank+len>width)flush();
+   if(current){current+=' ';used+=blank}
+   if(len<=width){current+=word;used+=len;continue}
+   for(const ch of word){
+    const n=measure(ch,size,bold);
+    if(used+n>width)flush();
+    current+=ch;used+=n;
+   }
+  }
+  flush();return lines;
+ }
+ // A row contains measured runs (including links), all on the same baseline.
+ // A block keeps an entry together, even on a longer multi-page resume.
+ function layout(size,space,margin,stopEarly){
+  const width=595-2*margin-1,available=842-2*margin;
+  const pages=[[]],small=+(size-.6).toFixed(2),title=+(size+1.25).toFixed(2);
+  let rows=pages[0],used=0,block=[];
+  const part=(text,x=0,sz=size,b=0,color=body,url='')=>({text,x,sz,b,color,url});
+  const row=(parts,gap=0,rule='')=>{
+   const fs=Math.max(...parts.map(q=>q.sz));
+   block.push({parts,gap:gap*space,rule,height:fs*(1.19+.105*space)});
+  };
+  function add(raw,sz=size,b=0,col=body,gap=0,x=0,href=''){
+   const t=clean(raw);if(!t)return;
+   for(const s of wrap(t,width-x,sz,b)){
+    row([part(s,x,sz,b,col,href)],gap);gap=0;
+   }
+  }
+  function commit(){
+   const height=block.reduce((a,r)=>a+r.height+r.gap,0);
+   if(used+height>available&&rows.length){
+    if(stopEarly)return false;
+    if(height-block[0].gap<=available||available-used<Math.min(height,100)){
+     rows=[];pages.push(rows);used=0;
+    }
+   }
+   for(const r of block){
+    if(used+r.gap+r.height>available&&rows.length){
+     if(stopEarly)return false;
+     rows=[];pages.push(rows);used=0;
+    }
+    if(!rows.length)r.gap=0;
+    used+=r.gap;r.y=842-margin-used-Math.max(...r.parts.map(q=>q.sz))*.92;
+    used+=r.height;rows.push(r);
+   }
+   block=[];return true;
+  }
+  // Pack destinations at the right of a title or on a new line when needed.
+  function inline(label,sz,b,col,trail,gap){
+   const t=clean(label);
+   const ends=trail.filter(q=>q.text).map(q=>({...q,w:measure(q.text,q.sz,q.b)}));
+   let right=width;
+   for(let j=ends.length-1;j>=0;j--){right-=ends[j].w;ends[j].x=right;right-=13}
+   if(t&&(!ends.length?width:right)>=measure(t,sz,b)){
+    row([part(t,0,sz,b,col),...ends],gap);
+   }else{
+    if(t)add(t,sz,b,col,gap);
+    pack(ends,t?1:gap,14);
+   }
+  }
+  function pack(runs,gap,between){
+   let line=[],x=0;
+   const flush=()=>{if(line.length){row(line,gap);gap=1}line=[];x=0};
+   for(const q of runs){
+    const len=measure(q.text,q.sz,q.b);
+    if(x+len>width)flush();
+    if(len>width){add(q.text,q.sz,q.b,q.color,gap,0,q.url);gap=1;continue}
+    line.push({...q,x});x+=len+between;
    }
    flush();
   }
+  const anchor=(label,url)=>part(clean(label),0,small,0,blue,safeLink(url));
+  add(p.name,Math.min(30,size*2.72),1,ink);
+  add([p.role,p.label].filter(Boolean).join('  |  '),size+1,1,muted,2);
+  const contacts=p.links.map(l=>{
+   const mail=safeLink(l.url).startsWith('mailto:');
+   const label=mail?l.url:/^github$/i.test(l.title)?l.url.replace(/^https:\/\/(www\.)?/i,'').replace(/\/$/,''):l.title;
+   return {mail,link:anchor(label,l.url)};
+  }).sort((a,b)=>Number(b.mail)-Number(a.mail)).map(t=>t.link);
+  if(p.siteURL&&contacts.length)contacts.push(anchor(p.siteURL.slice(8,-1),p.siteURL));
+  pack(contacts,5,18);
+  add(p.bio,size,0,body,10);
+  if(!commit())return null;
+  for(const sec of p.sections){
+   const h=clean(sec.title).toUpperCase();
+   const heads=wrap(clean(h),width,size+.4,1);
+   for(const [n,s] of heads.entries())row([part(s,0,size+.4,1,rust)],n?0:17,n===heads.length-1?'section':'');
+   add(sec.summary,size,0,muted,4);
+   const indent=sec.type==='skills'?Math.min(width*.39,Math.max(108,...sec.items.map(i=>measure(clean(i.title),size,1)+12))):0;
+   for(const [idx,i] of sec.items.entries()){
+    const pad=idx===0?7:sec.type==='skills'?3:9;
+    const facts=i.extra.map(f=>f.label+(f.value.length>25?' · ':' ')+f.value);
+    const links=[];
+    if(i.url)links.push(anchor(i.caption||p.prefs.link,i.url));
+    if(i.demo)links.push(anchor(i.demoText||p.prefs.demo,i.demo));
+    if(i.date)links.push(part(clean(i.date),0,small,1,muted));
+    const tags=clean(i.tags),name=clean(i.title);
+    const shortSkill=sec.type==='skills'&&tags&&!i.sub&&!i.text&&!facts.length&&!links.length&&!i.counts;
+    if(shortSkill&&measure(name,size,1)+6<=indent){
+     const [first,...more]=wrap(tags,width-indent,size,0);
+     row([part(name,0,size,1,ink),part(first,indent)],pad);
+     for(const next of more)row([part(next,indent)]);
+    }else{
+     inline(name,title,1,ink,links,pad);
+     const extra=clean(facts.join('   ·   '));
+     const compact=(sec.type==='education'||sec.type==='certificates')&&i.sub&&extra;
+     if(compact)inline(i.sub,size,0,muted,[part(extra,0,small,1,ink)],1);
+     else add(i.sub,size,0,muted,1);
+     add(i.text,size,0,body,2);
+     if(!compact)add(extra,small,1,muted,2);
+     if(i.counts)add(p.prefs.week+' '+i.counts,small,0,muted,1);
+     add(tags,small,0,muted,1.5);
+    }
+    if(!commit())return null;
+   }
+  }
+  return {pages,margin,width};
  }
- line(p.name,25,1,'0.06');line([p.role,p.label].filter(Boolean).join('  |  '),12,1,'0.2');
- p.links.forEach(l=>line([l.title,l.url].filter(Boolean).join('  -  '),10,0,'0.24'));
- line(p.bio,11,0,'0.16',9);
- for(const s of p.sections){
-  space(78);y-=10;write('0.74 G 0.65 w 50 '+y+' m 545 '+y+' l S');y-=21;
-  line(s.title,13.6,1,'0.06',0,32);
-  line(s.summary,10.5,0,'0.22',0,24);
-  s.items.forEach(i=>{
-   const brief=!i.date&&!i.sub&&!i.text&&!i.url&&!i.demo&&!i.tags&&!i.extra.length&&!i.counts;
-   line([i.title,i.date].filter(Boolean).join('  |  '),11,brief?0:1,'0.10',brief?0:5,brief?0:17);
-   line(i.sub,10.6,0,'0.22');line(i.text);
-   i.extra.forEach(f=>line(f.label+': '+f.value));
-   if(i.counts)line(p.prefs.week+': '+i.counts);
-   line(i.tags,10,0,'0.25');line(i.url,10,0,'0.22');line(i.demo,10,0,'0.22');
-  });
- }
- if(unsupported)return '';
+ let doc;
+ try{
+  for(const options of [[11.2,1.15,43],[10.9,1,41],[10.6,.86,39],[10.2,.75,36],[9.8,.62,33],[9.5,.5,30]]){
+   doc=layout(...options,true);if(doc)break;
+  }
+  // More text than one sheet can hold: use readable type and retain all content.
+  if(!doc)doc=layout(10.5,.92,40,false);
+ }catch(err){if(err===unsupported)return '';throw err}
  const objs=['','<< /Type /Catalog /Pages 2 0 R >>','',...['Helvetica','Helvetica-Bold'].map(f=>'<< /Type /Font /Subtype /Type1 /BaseFont /'+f+' /Encoding /WinAnsiEncoding >>')];
- const kids=[];
- for(const commands of pages){
-  const id=objs.length;kids.push(id+' 0 R');
-  objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F0 3 0 R /F1 4 0 R >> >> /Contents '+(id+1)+' 0 R >>');
+ const kids=[],left=doc.margin,right=left+doc.width;
+ for(const rows of doc.pages){
+  const refs=[],ops=[];
+  function stroke(x,y,to,color,wt){
+   ops.push(color+' RG '+wt+' w '+num(x)+' '+num(y)+' m '+num(to)+' '+num(y)+' l S');
+  }
+  for(const r of rows){
+   const y=r.y;
+   for(const q of r.parts){
+    const x=left+q.x,end=x+measure(q.text,q.sz,q.b);
+    ops.push('BT /F'+q.b+' '+num(q.sz)+' Tf '+q.color+' rg '+num(x)+' '+num(y)+' Td <'+hex(q.text)+'> Tj ET');
+    if(q.url){
+     // Link targets are validated, encoded as hex, and never interpreted as PDF syntax.
+     const rect=[x-1,y-q.sz*.29,end+1,y+q.sz*.88].map(num).join(' ');
+     refs.push(objs.length+' 0 R');
+     objs.push('<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect ['+rect+'] /A << /S /URI /URI <'+hex(q.url)+'> >> >>');
+     stroke(x,y-1.7,end,'0.48 0.63 0.71',.48);
+    }
+    if(r.rule&&end+16<right)stroke(end+11,y+q.sz*.32,right,'0.76 0.81 0.84',.7);
+   }
+  }
+  const commands=ops.join('\n')+'\n',id=objs.length;kids.push(id+' 0 R');
+  const annots=refs.length?' /Annots ['+refs.join(' ')+']':'';
+  objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F0 3 0 R /F1 4 0 R >> >> /Contents '+(id+1)+' 0 R'+annots+' >>');
   objs.push('<< /Length '+commands.length+' >>\nstream\n'+commands+'endstream');
  }
- objs[2]='<< /Type /Pages /Count '+pages.length+' /Kids ['+kids.join(' ')+'] >>';
+ objs[2]='<< /Type /Pages /Count '+doc.pages.length+' /Kids ['+kids.join(' ')+'] >>';
  let out='%PDF-1.4\n',xref='xref\n0 '+objs.length+'\n0000000000 65535 f \n';
  for(let i=1;i<objs.length;i++){
   xref+=String(out.length).padStart(10,'0')+' 00000 n \n';
@@ -310,10 +441,10 @@ function makePDF(publicProfile){
  }
  return out+xref+'trailer\n<< /Size '+objs.length+' /Root 1 0 R >>\nstartxref\n'+out.length+'\n%%EOF\n';
 }
-function pdfButton(p){
- if(!p.prefs.showPDF)return '';
- const content=makePDF(p);if(!content)return '';
- return '<a class="btn pdf" download="'+E((p.name.replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'')||'Portfolio')+'-Resume.pdf')+'" href="data:application/pdf;base64,'+btoa(content)+'">'+icon('save')+E(p.prefs.pdf)+'</a>';
+function pdfName(p){return (p.name.replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'')||'Portfolio')+'-Resume.pdf'}
+function pdfButton(p,content){
+ if(!p.prefs.showPDF||!content)return '';
+ return '<a class="btn pdf" download="'+E(pdfName(p))+'" href="data:application/pdf;base64,'+btoa(content)+'">'+icon('save')+E(p.prefs.pdf)+'</a>';
 }
 function contributions(i,l,cv){
  const nums=activityNumbers(i.counts);if(!nums.length)return '';
@@ -356,18 +487,18 @@ function renderSection(s,i,l){
  ${s.summary?'<p class="summary">'+E(s.summary)+'</p>':''}
  ${filters}<div class="${layout}">${entries}</div></section>`;
 }
-function resume(data){
+function resume(data,downloadLink){
  const p=cvData(data),l=p.prefs;
  return `<aside id="resume" aria-label="${E(l.cv)}"><div class="paper"><div class="resumeBar">
  <a class="btn" href="#home">${icon('x')}${E(l.close)}</a>
- ${'<span>'+E(l.print)+'</span>'}
+ ${downloadLink||'<span>'+E(l.print)+'</span>'}
  </div><div class="cv"><h1>${E(p.name)}</h1><div>${E([p.role,p.label].filter(Boolean).join(' · '))}</div>
  <div class="links">${p.links.map(l=>link(l.url,l.url)).join('')}</div>
  <p>${E(p.bio)}</p>
  ${p.sections.map(s=>`<section><h2>${E(s.title)}</h2>${s.summary?'<p>'+E(s.summary)+'</p>':''}${s.items.map((i,k)=>entry(i,s,k,true,l)).join('')}</section>`).join('')}
  </div></div></aside>`;
 }
-function render(p){
+function render(p,pdf){
  const l=p.prefs;
  const mark=p.mark||p.name.trim().split(/\s+/).slice(0,2).map(n=>Array.from(n)[0]).join('').toUpperCase();
  const dot=l.dot?'<b>.</b>':'';
@@ -389,7 +520,7 @@ function render(p){
  const names=p.name.trim().split(/\s+/),last=names.pop();
  const short=names.length===1&&last.length<=10&&names[0].length<=10;
  const name=short&&p.art!=='none'?E(names[0])+'<br>'+E(last):E(p.name);
- const downloadLink=pdfButton(p);
+ const downloadLink=pdfButton(p,pdf);
  const cvButton=l.showCV||(l.showPDF&&!downloadLink)?`<a class="btn solid" href="#resume">${icon('paper')}${E(l.cv)}</a>`:'';
  const jumps=p.sections.map((s,i)=>s.jump?'<a class="btn" href="#section-'+i+'">'+E(s.jump)+'</a>':'').join('');
  const contacts=p.links.filter(x=>x.button).map(x=>link(x.url,x.title)).join('');
@@ -418,10 +549,10 @@ function render(p){
  </main>
  ${l.footerOn?`<footer class="wrap">${logo}<span>${E(p.footer||p.name)}</span><a href="#home">${E(l.back)}</a></footer>`:''}
  ${sheet}
- ${cvEnabled?resume(p):''}</div>`;
+ ${cvEnabled?resume(p,downloadLink):''}</div>`;
 }
 
-function publicHTML(profile){
+function publicHTML(profile,pdf=profile.prefs.showPDF?makePDF(profile):''){
  const p=profile;
  const summary=[p.role,p.bio].filter(Boolean).join(' · ').replace(/\s+/g,' ');
  const excerpt=Array.from(summary);
@@ -434,7 +565,7 @@ function publicHTML(profile){
 <meta name="referrer" content="no-referrer"><meta name="description" content="${E(description||p.name)}"><link rel="icon" href="data:,">
 <title>${E(p.prefs.tabTitle||[p.name,p.role].filter(Boolean).join(' — '))}</title>
 <style>${pageCSS}</style></head><body>
-${render(p)}
+${render(p,pdf)}
 </body></html>`;
 }
 
@@ -487,10 +618,10 @@ function checkState(state){
 }
 
 
- return {normalize,makePDF,publicHTML,safeLink,E,icon,iconList,types,layouts,themes,labelDefaults,activityNumbers,unpack,pack,checkImage,checkState,findMedia};
+ return {normalize,makePDF,pdfName,publicHTML,safeLink,E,icon,iconList,types,layouts,themes,labelDefaults,activityNumbers,unpack,pack,checkImage,checkState,findMedia};
 }
 
-const {normalize,makePDF,publicHTML,safeLink,unpack,checkImage,checkState,findMedia}=portfolioTools(commonCSS,resolvePicture,assert);
+const {normalize,makePDF,publicHTML,safeLink,unpack,checkImage,checkState,findMedia}=portfolioTools(commonCSS,resolvePicture,assert,process.env.GITHUB_REPOSITORY||'');
 
 const legacy=Object.create(null);
 let activeImages={};
@@ -524,7 +655,13 @@ function testBuild(){
  assert(html.includes('filters-0')&&html.includes('match2'));
  assert(!html.includes('<script')&&!html.includes('data-act='));
  assert(!html.split('id="resume"').pop().includes('Website only'));
- assert(makePDF(p).startsWith('%PDF-'));
+ const trial=makePDF(p);
+ assert(trial.startsWith('%PDF-')&&trial.includes('/Pages /Count 1 '));
+ assert(trial.includes('/Subtype /Link')&&!trial.includes('/JavaScript'));
+ assert(!trial.includes(Buffer.from('Website only').toString('hex')));
+ const long=normalize(example,{sections:[{title:'Work',entries:Array.from({length:22},(_,i)=>({title:'Work '+i,description:'Sentence. '.repeat(30)}))}]},{});
+ const many=makePDF(long);
+ assert(!many.includes('/Pages /Count 1 ')&&many.includes(Buffer.from('Work 21').toString('hex')));
  assert.equal(makePDF({...p,name:'हिन्दी'}),'');
  assert.equal(safeLink('javascript:void(0)'),'');
  assert.throws(()=>normalize({...example,files:[]},seed,{}));
@@ -537,7 +674,7 @@ testBuild();
 // The editor is emitted as separate static assets. No password, no API key.
 const sourceKeys={"profile": {"name": true, "mark": true, "label": true, "role": true, "bio": true, "available": true, "badge": true, "art": true, "photo": true, "links": {"title": true, "url": true, "button": true, "omitFromCV": true, "hideFromSite": true}, "footer": true, "showCV": true, "showPDF": true, "cvTitle": true, "resumeBio": true, "cvBio": true}, "sections": {"sections": {"title": true, "kind": true, "layout": true, "entries": {"title": true, "sub": true, "period": true, "description": true, "tags": true, "url": true, "caption": true, "demo": true, "demoText": true, "icon": true, "symbol": true, "cover": true, "alt": true, "counts": true, "extra": {"label": true, "value": true}, "omitFromCV": true, "hideFromSite": true}, "summary": true, "navTitle": true, "jump": true, "filter": true, "omitFromMenu": true, "omitFromCV": true, "hideFromSite": true}}, "design": {"tabTitle": true, "dark": true, "allowTheme": true, "contactBar": true, "theme": true, "accent": true, "face": true, "align": true, "size": true, "density": true, "shape": true, "photoShape": true, "nav": true, "logo": true, "dot": true, "sectionIcon": true, "showGrid": true, "footerOn": true, "labels": {"home": true, "cv": true, "pdf": true, "back": true, "close": true, "print": true, "link": true, "demo": true, "all": true, "week": true, "menu": true, "contactTitle": true, "mode": true}}};
 const editorStyles="*{box-sizing:border-box}\n:root{font:16px/1.45 'DM Sans',Arial,sans-serif;--ink:#191b1b;--sub:#5f6362;--line:#e0e2df;--accent:#f1501b;--fog:#f4f5f3;--pale:#fff1e9;--green:#166348;color:var(--ink);background:var(--fog);overflow-wrap:anywhere}\nbody,h1,h2,h3,p{margin:0}body{min-height:100dvh}\nbutton,a,label.pick{font:inherit;cursor:pointer;touch-action:manipulation;color:var(--ink);font-size:.94rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center;background:white;gap:8px;border:1px solid var(--line);border-radius:11px;min-height:44px;padding:9px 15px;line-height:1.28;text-decoration:none;text-align:center}\nbutton:disabled{opacity:.4;cursor:auto}\nbutton:not(:disabled):hover,a:hover,label.pick:hover{border-color:#979c99}\na:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,.pick:focus-within{outline:3px solid #2976da;outline-offset:2px}\nh1,h2,h3{letter-spacing:-.043em;line-height:1.15}h1{font-size:2rem}h2{font-size:1.42rem}h3{font-size:1.12rem}\np,.hint,.note,small{font-size:.91rem;color:var(--sub);line-height:1.46}\nheader,.spread,.bar,.brand,.controls,.previewBar,.segment,.stackRow,.row{display:flex;align-items:center;gap:10px}\nheader,.spread,.bar,.previewBar{justify-content:space-between}\nheader{padding:14px 24px;position:sticky;top:0;background:#fff;border-bottom:1px solid var(--line);z-index:8;min-height:76px}\n.brand{letter-spacing:-.04em;font-size:1.18rem;line-height:1.15}\n.brandIcon{display:grid;place-items:center;width:39px;height:39px;background:var(--accent);border-radius:13px;flex:none}\n.brandIcon svg{width:31px;height:31px}\n#status{display:block;margin-top:3px;font-size:.81rem;letter-spacing:0;color:var(--sub)}\n#status.good{color:var(--green)}.controls{gap:9px}\n.primary,a.primary{background:var(--ink);border-color:var(--ink);color:white;font-weight:700}\n.primary:not(:disabled):hover{background:#373b3a}\n.circle{padding:0;min-width:44px;height:44px;font-size:1.5rem;border-radius:50%;flex:none}\nsvg{flex:none;display:block}\n#notice,.bar{padding:12px 24px;color:#77320e;background:#fff1da;border-bottom:1px solid #ebd8bb;font-size:.94rem}\n#notice{position:sticky;top:76px;z-index:6}\n.bar{background:#e9f5ef;color:var(--green);flex-wrap:wrap}\nmain{display:grid;grid-template-columns:102px minmax(375px,465px) minmax(0,1fr);align-items:start}\nnav{position:sticky;top:76px;height:calc(100dvh - 76px);padding:18px 8px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px;background:#fff;overflow:auto}\nnav button{border:0;flex-direction:column;gap:5px;font-size:.88rem;color:#575e5d;padding:12px 4px;min-height:66px}\nnav [aria-current],.activeTab{background:var(--pale);color:#a5330a}\n#formArea{border-right:1px solid var(--line);background:#fcfcfb;min-height:calc(100dvh - 76px);min-width:0}\n#form{max-width:660px;margin:auto;padding:27px 23px 64px}\n.top{margin-bottom:20px}.top p{margin-top:8px}.top .spread{flex-wrap:wrap}\n.card,.listBox,details{padding:18px;border:1px solid var(--line);border-radius:17px;background:#fff;box-shadow:0 2px 3px #213b2b04;margin-bottom:14px;min-width:0}\n.card>h3:first-child{margin-bottom:15px}\n.card .card,.card details,details details{margin-top:14px;padding:13px;box-shadow:none;border-radius:12px}\n.card>:last-child,details>:last-child{margin-bottom:0}\n.field{display:block;margin:0 0 16px;font-size:.93rem;font-weight:700;min-width:0}\n.field em{font-weight:400;font-style:normal;color:#666}.field small{font-weight:400;display:block;margin-top:5px}\ninput:not([type=checkbox],[type=file]),textarea,select{display:block;min-width:0;width:100%;border:1px solid #d7dad7;background:#fff;color:#171918;border-radius:10px;min-height:46px;margin-top:6px;padding:11px 12px;font:400 1rem/1.38 'DM Sans',Arial,sans-serif}\ntextarea{resize:vertical;min-height:102px}\ninput[type=color]{padding:5px!important;cursor:pointer}\nselect{appearance:none;padding-right:28px;background:linear-gradient(45deg,transparent 50%,#333 50%) calc(100% - 18px) 51%/5px 5px no-repeat,linear-gradient(135deg,#333 50%,transparent 50%) calc(100% - 13px) 51%/5px 5px no-repeat}\n.toggle{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:49px;padding:8px 0;font-size:.95rem;font-weight:600;cursor:pointer}\n.toggle+.toggle{border-top:1px solid #eee}\n.toggle+label.field{margin-top:12px}\n.toggle input{appearance:none;margin:0;flex:none;width:44px;height:26px;background:#ccd0cd;border-radius:100px;padding:3px;cursor:pointer}\n.toggle input:checked{background:#242928}\n.toggle input:before{content:\"\";display:block;background:#fff;width:20px;height:20px;border-radius:50%;box-shadow:0 1px 2px #0002}\n.toggle input:checked:before{transform:translateX(18px)}\n.portrait{display:flex;align-items:center;gap:17px;margin-bottom:18px}\n.portrait img,.placeholder{height:90px;width:90px;object-fit:cover;background:var(--pale);border-radius:16px;flex:none}\n.placeholder{display:grid;place-items:center;font-weight:700;font-size:1.75rem;letter-spacing:-.04em;color:#ac340b}\n.portrait .row{margin-top:7px;gap:8px;flex-wrap:wrap}\n.pick{position:relative;overflow:hidden}\n.pick input{position:absolute;inset:0;opacity:0;font-size:16px;cursor:pointer;width:100%;height:100%}\n.plain,.back,.danger{background:transparent;border:0;padding:7px;color:var(--sub)}\n.danger{color:#a82614}.back{padding:0;margin-bottom:10px;font-size:.93rem}\nsummary{font-weight:700;cursor:pointer;letter-spacing:-.025em;min-height:32px;line-height:32px}\ndetails[open]>summary{margin-bottom:13px}\n.listBox{padding:4px 13px}\n.stackRow{width:100%;justify-content:space-between;border:0;border-radius:0;padding:14px 0;min-height:66px;text-align:left;min-width:0;line-height:1.28}\n.stackRow+.stackRow{border-top:1px solid var(--line)}\n.stackRow span.copy{flex:1;min-width:0}\n.stackRow b{display:block;font-size:1rem;letter-spacing:-.024em}\n.stackRow small{display:block;color:var(--sub);font-weight:400;margin-top:3px}\n.stackRow:hover{color:#be3907}\n.tile{width:39px;height:39px;color:#b13e12;background:var(--pale);border-radius:11px;display:grid;place-items:center;flex:none}\n.minihead{font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:45px;margin:16px 0 8px}\n.foot{margin-top:15px;padding-top:12px;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center}\n.foot button{min-width:45px;padding:8px}.foot .danger{margin-left:auto}\n.wide{width:100%}.row{flex-wrap:wrap}.pad{margin-top:12px}\n#preview{position:sticky;top:76px;height:calc(100dvh - 76px);display:flex;gap:13px;flex-direction:column;padding:20px 4% 15px;min-width:0}\n.previewBar strong{font-size:.94rem}\n.segment{gap:0;padding:3px;border:1px solid var(--line);border-radius:12px;background:#e9ebe8}\n.segment button{min-height:34px;border-radius:9px;font-size:.87rem;border:0;color:#5e6360;background:none;padding:5px 14px}\n.segment .active{background:#fff;box-shadow:0 1px 4px #0001;color:var(--ink)}\n#stage{flex:1;min-height:0;min-width:0;position:relative;overflow:hidden;border-radius:18px;box-shadow:0 10px 36px #202a2612,0 0 0 1px #dde1dc;background:white;margin:auto;width:100%}\n#stage.phone{max-width:399px}\niframe{border:0;position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:top left;background:white}\n#previewNote{text-align:center;font-size:.83rem}\n#closePreview,nav .previewOnly{display:none}\n#modal{border:1px solid var(--line);border-radius:21px;padding:22px;background:white;width:min(93vw,455px);max-height:88dvh;box-shadow:0 20px 80px #0002;color:var(--ink)}\n#modal::backdrop{background:#16191991}\n#modal p{margin:12px 0}\n#modal .wide{margin-top:10px;min-height:48px}\n.callout{background:var(--pale);border-radius:12px;padding:14px;margin:15px 0;color:#72290a;font-size:.94rem}\n.callout code{font-size:.92rem}\n.help{padding:8px 3px}\n.help strong{color:var(--ink)}\n#body a[href]:hover{text-decoration:underline;text-underline-offset:4px}\n[hidden]{display:none!important}\n@media(max-width:1020px){\n main{grid-template-columns:85px 380px minmax(0,1fr)}\n #form{padding-inline:16px}\n}\n@media(max-width:840px){\n header{padding:10px 15px;min-height:66px}\n .brandIcon{height:34px;width:34px;border-radius:10px}\n .brandIcon svg{width:26px}\n .brand{font-size:1.05rem;gap:8px}\n .controls{gap:7px}#save{padding:9px 13px;min-height:42px;font-size:.91rem}\n #undo{min-width:37px;height:37px;font-size:1.35rem}\n #status{font-size:.77rem}\n main{display:block}\n #formArea{border:0;min-height:calc(100dvh - 66px)}\n #form{padding:23px 16px calc(104px + env(safe-area-inset-bottom))}\n nav{position:fixed;left:0;bottom:0;top:auto;width:100%;height:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));z-index:9;border:0;border-top:1px solid var(--line);gap:0;padding:5px 6px calc(6px + env(safe-area-inset-bottom))}\n nav button,nav .previewOnly{display:flex;font-size:.8rem;min-height:60px;padding:7px 1px;gap:4px}\n h1{font-size:1.85rem}\n .bar{padding:10px 15px;gap:7px;font-size:.89rem}\n #notice{top:66px;padding:10px 14px;font-size:.88rem}\n #preview{display:none;position:static;height:calc(100dvh - 146px - env(safe-area-inset-bottom));padding:8px 10px;gap:9px}\n body.showPreview #formArea{display:none}\n body.showPreview #preview{display:flex}\n #closePreview{display:flex;padding:5px 10px;min-height:38px}\n .previewBar strong{font-size:.86rem}\n .segment button{padding:5px 10px}\n .card,details{padding:16px}\n .portrait img,.placeholder{width:78px;height:78px}.portrait{gap:13px}\n}\n@media(max-width:390px){\n .brandIcon{display:none}\n .portrait .row{gap:0}\n .card,details{padding:13px}\n #form{padding-inline:12px}\n .pick{padding-inline:10px!important}\n}\n@media(max-width:345px){\n .brand{font-size:.95rem}#status{font-size:.73rem}\n header{padding-inline:9px}\n .previewBar strong{display:none}\n nav button{font-size:.74rem}\n}\n";
-const editorHTML="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src data: blob:; frame-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\">\n<meta name=\"theme-color\" content=\"#fafaf9\"><title>Portfolio Studio</title>\n<link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"studio.css\">\n<script src=\"studio.js\" defer></script>\n</head>\n<body>\n<header><div class=\"brand\"><span class=\"brandIcon\"><svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"white\" stroke-width=\"3\" stroke-linejoin=\"round\"><path d=\"m4 12 12-7 12 7-12 7zM4 18l12 7 12-7\"/></svg></span><div><b>Portfolio Studio</b><span id=\"status\" role=\"status\">Loading portfolio…</span></div></div>\n<div class=\"controls\"><button id=\"undo\" class=\"circle\" title=\"Undo\" aria-label=\"Undo\" disabled>↶</button><button id=\"save\" class=\"primary\" disabled>Save update</button></div></header>\n<div id=\"notice\" role=\"alert\" hidden></div>\n<div id=\"resumeDraft\" class=\"bar\" hidden></div>\n<main>\n <nav id=\"tabs\" aria-label=\"Editor\"></nav>\n <section id=\"formArea\"><div id=\"form\"><h1>Loading…</h1><noscript>JavaScript is required for this editor. The public portfolio works without it.</noscript></div></section>\n <section id=\"preview\"><div class=\"previewBar\"><strong>Live preview</strong><div class=\"segment\"><button id=\"narrow\" aria-label=\"Phone preview\">Phone</button><button id=\"wide\" aria-label=\"Desktop preview\" class=\"active\">Desktop</button></div><button id=\"closePreview\">Edit</button></div>\n <div id=\"stage\"><iframe title=\"Draft portfolio\" sandbox=\"allow-downloads\" referrerpolicy=\"no-referrer\"></iframe></div>\n <div class=\"note\" id=\"previewNote\">Preview only · Changes stay on this device until you commit them on GitHub.</div></section>\n</main>\n<dialog id=\"modal\" aria-labelledby=\"dialogTitle\"><div class=\"spread\"><h2 id=\"dialogTitle\"></h2><button type=\"button\" id=\"close\" class=\"circle\" aria-label=\"Close dialog\">×</button></div><div id=\"body\"></div></dialog>\n</body></html>\n";
+const editorHTML="<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://raw.githubusercontent.com; img-src data: blob:; frame-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'\">\n<meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow,noarchive\">\n<meta name=\"theme-color\" content=\"#fafaf9\"><title>Portfolio Studio</title>\n<link rel=\"icon\" href=\"data:,\"><link rel=\"stylesheet\" href=\"studio.css\">\n<script src=\"studio.js?v=4.1\" defer></script>\n</head>\n<body>\n<header><div class=\"brand\"><span class=\"brandIcon\"><svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"white\" stroke-width=\"3\" stroke-linejoin=\"round\"><path d=\"m4 12 12-7 12 7-12 7zM4 18l12 7 12-7\"/></svg></span><div><b>Portfolio Studio</b><span id=\"status\" role=\"status\">Loading portfolio…</span></div></div>\n<div class=\"controls\"><button id=\"undo\" class=\"circle\" title=\"Undo\" aria-label=\"Undo\" disabled>↶</button><button id=\"save\" class=\"primary\" disabled>Save update</button></div></header>\n<div id=\"notice\" role=\"alert\" hidden></div>\n<div id=\"resumeDraft\" class=\"bar\" hidden></div>\n<main>\n <nav id=\"tabs\" aria-label=\"Editor\"></nav>\n <section id=\"formArea\"><div id=\"form\"><h1>Loading…</h1><noscript>JavaScript is required for this editor. The public portfolio works without it.</noscript></div></section>\n <section id=\"preview\"><div class=\"previewBar\"><strong>Live preview</strong><div class=\"segment\"><button id=\"narrow\" aria-label=\"Phone preview\">Phone</button><button id=\"wide\" aria-label=\"Desktop preview\" class=\"active\">Desktop</button></div><button id=\"closePreview\">Edit</button></div>\n <div id=\"stage\"><iframe title=\"Draft portfolio\" sandbox=\"allow-downloads\" referrerpolicy=\"no-referrer\"></iframe></div>\n <div class=\"note\" id=\"previewNote\">Preview only · Changes stay on this device until you commit them on GitHub.</div></section>\n</main>\n<dialog id=\"modal\" aria-labelledby=\"dialogTitle\"><div class=\"spread\"><h2 id=\"dialogTitle\"></h2><button type=\"button\" id=\"close\" class=\"circle\" aria-label=\"Close dialog\">×</button></div><div id=\"body\"></div></dialog>\n</body></html>\n";
 
 // This editor only changes a local draft. All writes to the real site are made
 // by the owner in GitHub's own upload screen. Never ask for credentials.
@@ -564,7 +701,7 @@ async function studio(){
   ensure(url,'Choose the photo or cover again. A file is missing.');
   return url;
  }
- const {checkState,unpack,pack,publicHTML,findMedia,types,layouts,iconList,labelDefaults,E,icon}=portfolioTools(commonCSS,photo,ensure);
+ const {checkState,unpack,pack,publicHTML,makePDF,pdfName,findMedia,types,layouts,iconList,labelDefaults,E,icon}=portfolioTools(commonCSS,photo,ensure,repo);
  delete types.documents;
  if(!state){
   status('Loading from GitHub…');
@@ -767,10 +904,22 @@ async function studio(){
     Object.entries({nav:'Top navigation',logo:'Logo',dot:'Accent dots',sectionIcon:'Section icons',showGrid:'Background dots',footerOn:'Footer',contactBar:'Repeat profile links at the bottom'}).map(([k,l])=>toggle(d,k,l,true)).join(''))+
    more('Buttons & labels',field(d,'tabTitle','Browser tab title')+Object.entries(labelDefaults).map(([k,v])=>field(d.labels,k,title[k],60,'',false,v)).join(''))+help();
  }
+ function draftPDF(){
+  // Work entirely on this device, using the same current state as the publisher.
+  const p=checkState(state);
+  if(!p.prefs.showPDF)return;
+  const file=makePDF(p);
+  if(!file){message('Use View résumé and Print for scripts that require browser fonts.');return}
+  const url=URL.createObjectURL(new Blob([file],{type:'application/pdf'}));
+  const a=document.createElement('a');a.download=pdfName(p);a.href=url;
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }
  function resumeUI(){
   const p=state.profile;
   return head('Résumé','Your résumé uses your profile and sections. Adjust the copy here for applications.')+
-  card('Download options',toggle(p,'showCV','View résumé button',true)+toggle(p,'showPDF','Downloadable PDF',true)+hint('For Hindi and some special characters, use the browser’s Print or Save as PDF option from View résumé on your website.'))+
+  card('Download options',toggle(p,'showCV','View résumé button',true)+toggle(p,'showPDF','Downloadable PDF',true) +
+   '<p class="hint" id="pdfStatus" role="status"></p>'+
+   '<div id="pdfDraft" hidden>'+btn('Download draft PDF',draftPDF,'wide','save')+'</div>')+
   card('Résumé introduction',field(p,'cvTitle','Résumé headline',120,'Leave blank to use your profile headline.')+toggle(p,'resumeBio','Include a summary',true)+field(p,'cvBio','Summary',1500,'Leave blank to use your profile bio.',true))+
   card('Leave out of résumé',hint('Checked sections stay on your website but are left out of the résumé and PDF.')+state.sections.map(s=>toggle(s,'omitFromCV',s.title||'Untitled section')).join(''))+
   btn('Preview résumé',()=>showPreview(true),'wide','paper',!p.showCV&&!p.showPDF);
@@ -809,9 +958,21 @@ async function studio(){
  let reviewingCV=false;
  function review(force=false){
   try{
+   const showPage=force||!phone.matches||document.body.classList.contains('showPreview');
+   const report=$('#pdfStatus'),draft=$('#pdfDraft');
+   if(draft){draft.hidden=true;report.textContent=''}
    const p=checkState(state);message();
-   if(!force&&phone.matches&&!document.body.classList.contains('showPreview'))return;
-   let html=publicHTML(p);
+   if(!showPage&&!report)return;
+   const pdf=p.prefs.showPDF?makePDF(p):'';
+   if(report&&p.prefs.showPDF){
+    const count=pdf&&Number(pdf.match(/\/Type \/Pages \/Count (\d+)/)?.[1]);
+    report.textContent=!pdf?'For Hindi or other unsupported characters, use View résumé and Print to PDF.':
+     count===1?'1 page · A4. Your PDF fits on one page.':
+     count+' pages · A4. Shorten the summary or leave out optional items below to fit one page.';
+    draft.hidden=!pdf;
+   }
+   if(!showPage)return;
+   let html=publicHTML(p,pdf);
    if(reviewingCV&&html.includes('id="resume"')){
     html=html.replace('</style>','@media screen{.site>header,.site>main,.site>footer,.resumeBar{display:none!important}#resume{display:block!important;background:white}} </style>');
    }
@@ -960,11 +1121,12 @@ if(state.profile.photo&&!Object.hasOwn(state.images,state.profile.photo)){
 const profile=checkState(state);
 
 
-const html=publicHTML(profile);
+const filePDF=profile.prefs.showPDF?makePDF(profile):'';
+const html=publicHTML(profile,filePDF);
 assert(!/<(script|iframe|embed|object|form|button)\b/i.test(html),'Unexpected interactive code in output.');
 assert(!html.includes('data-act=')&&!html.includes('PRIVATE-portfolio.json'),'Unexpected editor content.');
 assert(html.includes("script-src 'none'")&&html.includes("connect-src 'none'"));
-if(profile.prefs.showPDF&&!makePDF(profile)){
+if(profile.prefs.showPDF&&!filePDF){
  console.log('This résumé needs browser Print / Save PDF for its character set.');
 }
 
